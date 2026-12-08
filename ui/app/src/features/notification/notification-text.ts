@@ -23,6 +23,8 @@ export function notificationDisplayText(
     key = "subscription_remind_trial"
   } else if (key === "invoice_created" && payload.from_trial) {
     key = "invoice_created_trial"
+  } else if (key === "subscription_grace" && payload.payment_processing) {
+    key = "subscription_grace_processing"
   }
   if (!exists(`notifications.messages.${key}.body`)) {
     return { subject: n.subject, body: n.body }

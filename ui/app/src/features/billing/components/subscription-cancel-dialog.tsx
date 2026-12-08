@@ -94,10 +94,15 @@ export function SubscriptionCancelDialog({
   const [reason, setReason] = useState<CancelReason | "">("")
   const [details, setDetails] = useState("")
   const [takenOffer, setTakenOffer] = useState<RetentionOffer | null>(null)
+  // Whether the cancellation just confirmed was made in grace, kept from the
+  // answer: the subscription is read again moments later as cancelled, and the
+  // success step must keep describing what happened.
+  const [cancelledInGrace, setCancelledInGrace] = useState(false)
 
   // A cancel never ends access early, on any status (trialing included): it
   // is scheduled for the end of the paid period or trial, so the success
-  // step always offers to undo the schedule.
+  // step offers to undo the schedule. In grace that end has passed, and the
+  // cancellation applies at once.
   const { mutate: cancel, isPending: cancelling } =
     useCancelSubscription(organizationId)
   const { mutate: undoCancellation, isPending: undoingCancellation } =
@@ -126,9 +131,18 @@ export function SubscriptionCancelDialog({
   // A web page opens in a new tab; a mailto: link must not leave an empty one.
   const contactNewTab = /^https?:/i.test(contactURL ?? "")
 
-  const offers = offersAllowed
-    ? retentionOffers(plansData?.data ?? [], plan, cycle, displayCurrency)
-    : []
+  // In grace the paid period has already ended: cancelling ends access at
+  // once, and only a downgrade is open (yearly billing waits for the overdue
+  // renewal).
+  const inGrace = subscriptionStatus === "grace"
+  const accessUntil = inGrace
+    ? t("billing.cancel.accessEndsNow")
+    : formatDate(periodEnd)
+  const offers = (
+    offersAllowed
+      ? retentionOffers(plansData?.data ?? [], plan, cycle, displayCurrency)
+      : []
+  ).filter((o) => !inGrace || o.kind === "downgrade")
 
   // Taking an offer swaps this dialog for that change's own wizard.
   if (takenOffer) {
@@ -193,7 +207,12 @@ export function SubscriptionCancelDialog({
     if (!reason) return
     cancel(
       { reason, details: details || undefined },
-      { onSuccess: () => setStep("success") }
+      {
+        onSuccess: (res) => {
+          setCancelledInGrace(res.data?.status === "grace")
+          setStep("success")
+        },
+      }
     )
   }
 
@@ -203,12 +222,16 @@ export function SubscriptionCancelDialog({
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>
-              {t("billing.cancel.scheduledSuccessTitle")}
+              {cancelledInGrace
+                ? t("billing.cancel.graceSuccessTitle")
+                : t("billing.cancel.scheduledSuccessTitle")}
             </DialogTitle>
             <DialogDescription>
-              {t("billing.cancel.scheduledSuccessDescription", {
-                date: formatDate(periodEnd),
-              })}
+              {cancelledInGrace
+                ? t("billing.cancel.graceSuccessDescription")
+                : t("billing.cancel.scheduledSuccessDescription", {
+                    date: formatDate(periodEnd),
+                  })}
             </DialogDescription>
           </DialogHeader>
 
@@ -226,26 +249,32 @@ export function SubscriptionCancelDialog({
               <span className="text-muted-foreground">
                 {t("billing.cancel.accessUntilLabel")}
               </span>
-              <span className="font-medium">{formatDate(periodEnd)}</span>
+              <span className="font-medium">
+                {cancelledInGrace
+                  ? t("billing.cancel.accessEndsNow")
+                  : formatDate(periodEnd)}
+              </span>
             </div>
           </div>
 
           <DialogFooter>
-            <Button
-              variant="outline"
-              disabled={undoingCancellation}
-              onClick={() =>
-                undoCancellation(undefined, { onSuccess: handleClose })
-              }
-            >
-              {undoingCancellation && (
-                <IconLoader2
-                  data-icon="inline-start"
-                  className="animate-spin"
-                />
-              )}
-              {t("billing.states.scheduledCancelUndo")}
-            </Button>
+            {!cancelledInGrace && (
+              <Button
+                variant="outline"
+                disabled={undoingCancellation}
+                onClick={() =>
+                  undoCancellation(undefined, { onSuccess: handleClose })
+                }
+              >
+                {undoingCancellation && (
+                  <IconLoader2
+                    data-icon="inline-start"
+                    className="animate-spin"
+                  />
+                )}
+                {t("billing.states.scheduledCancelUndo")}
+              </Button>
+            )}
             <Button onClick={handleClose}>{t("common.done")}</Button>
           </DialogFooter>
         </DialogContent>
@@ -260,9 +289,11 @@ export function SubscriptionCancelDialog({
           <DialogHeader>
             <DialogTitle>{t("billing.cancel.reviewTitle")}</DialogTitle>
             <DialogDescription>
-              {t("billing.cancel.reviewAccessUntil", {
-                date: formatDate(periodEnd),
-              })}
+              {inGrace
+                ? t("billing.cancel.graceReviewNow")
+                : t("billing.cancel.reviewAccessUntil", {
+                    date: formatDate(periodEnd),
+                  })}
             </DialogDescription>
           </DialogHeader>
 
@@ -280,7 +311,7 @@ export function SubscriptionCancelDialog({
               <span className="text-muted-foreground">
                 {t("billing.cancel.accessUntilLabel")}
               </span>
-              <span className="font-medium">{formatDate(periodEnd)}</span>
+              <span className="font-medium">{accessUntil}</span>
             </div>
           </div>
 
@@ -291,7 +322,11 @@ export function SubscriptionCancelDialog({
           )}
 
           <div className="flex flex-col gap-3 py-2 text-sm text-muted-foreground">
-            <p>{t("billing.cancel.reviewAfterPeriodEnd")}</p>
+            <p>
+              {inGrace
+                ? t("billing.cancel.graceReviewAfter")
+                : t("billing.cancel.reviewAfterPeriodEnd")}
+            </p>
             <div className="rounded-md border p-3">
               <p className="mb-2 font-medium text-foreground">
                 {t("billing.cancel.exportTitle")}

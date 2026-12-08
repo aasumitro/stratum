@@ -14,9 +14,11 @@ import (
 // SubscriptionCheck scheduled at period/trial end; if that one message is lost
 // or misrouted, the subscription stays live past its paid period with nothing
 // else in the system noticing. This re-enqueues a SubscriptionCheck for every
-// active/trialing/past_due subscription already past its end date, so the
-// normal HandleSubscriptionCheck -> expireIfDue path runs and (idempotently)
-// ends it and suspends its organization.
+// active/trialing/past_due subscription already past its end date, and every one
+// in grace that is due to leave it (its grace over with no processing payment
+// holding it, or cancelled by its owner), so the normal HandleSubscriptionCheck
+// -> expireIfDue path runs and (idempotently) moves it into grace, or ends it and
+// suspends its organization.
 //
 // A scheduled downgrade or add-on decrease: applying it at its boundary rides
 // on one apply-scheduled message. Once that message dead-letters, only the next

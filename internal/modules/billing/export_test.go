@@ -2,6 +2,7 @@ package billing
 
 import (
 	"context"
+	"uuid"
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -107,6 +108,17 @@ type referenceStub interface {
 func (m *Module) CreatePaymentLinkForTest(ctx context.Context, invoiceID string) error {
 	_, err := m.svc.createPaymentLink(ctx, "", "", invoiceID)
 	return err
+}
+
+// InsertPaymentLinkForTest records a checkout for invoiceID the way
+// createPaymentLink does once its provider has answered, in its own transaction.
+func (m *Module) InsertPaymentLinkForTest(ctx context.Context, invoiceID, externalID string) error {
+	return db.WithTx(ctx, m.svc.pool, func(tx db.Querier) error {
+		url := "https://checkout.example/" + externalID
+		_, err := m.svc.repo.insertPaymentLink(ctx, tx, uuid.NewV7().String(), invoiceID, providerStripe, "USD", 900,
+			&externalID, &url, nil)
+		return err
+	})
 }
 
 // NewModuleForTest creates a Module backed by a real pool. A nil ref leaves

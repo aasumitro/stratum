@@ -1,4 +1,9 @@
-import type { AttachedAddon, BillingCycle, Invoice } from "@/types/billing"
+import type {
+  AttachedAddon,
+  BillingCycle,
+  Invoice,
+  PaymentLink,
+} from "@/types/billing"
 
 // AddonChangeMetadata mirrors the backend's addonChangeMetadata
 // (service_addon.go) — the shape of subscription_history.metadata for every
@@ -122,4 +127,36 @@ export function isPeriodBackingInvoice(
   invoice: Pick<Invoice, "kind">
 ): boolean {
   return invoice.kind !== "extension" && invoice.kind !== "addon_increase"
+}
+
+// The invoices a payment is processing for: the customer completed a checkout
+// whose money settles later. Such an invoice is not paid again, and the API
+// refuses what would void or reissue it until the provider reports the outcome.
+export function processingInvoiceIds(
+  links: Pick<PaymentLink, "invoice_id" | "status">[]
+): Set<string> {
+  return new Set(
+    links.filter((l) => l.status === "processing").map((l) => l.invoice_id)
+  )
+}
+
+// Whether a payment of one of the subscription's pending invoices is on its way.
+// The API then takes no other payment of the subscription until it settles: the
+// second payment's effects could close the invoice the first one lands on.
+export function paymentInProgress(
+  invoices: Pick<Invoice, "id" | "status">[],
+  processing: Set<string>
+): boolean {
+  return invoices.some((i) => i.status === "pending" && processing.has(i.id))
+}
+
+// Whether an ended subscription's late payment is on its way: a payment of a
+// renewal or activation is processing. It brings the subscription back when it
+// lands, so Resume and Pay wait for it. A late extension or add-on payment
+// brings nothing back.
+export function latePaymentOnItsWay(
+  invoices: Pick<Invoice, "id" | "kind">[],
+  processing: Set<string>
+): boolean {
+  return invoices.some((i) => isPeriodBackingInvoice(i) && processing.has(i.id))
 }

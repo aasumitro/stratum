@@ -249,7 +249,7 @@ func TestNormalizeStripeStatus(t *testing.T) {
 		{"no_payment_required", "paid"}, // free checkout (e.g. 100% coupon)
 		{"canceled", "failed"},          // US spelling from Stripe PaymentIntent
 		{"cancelled", "failed"},         // UK spelling, also mapped
-		{"unpaid", "pending"},           // checkout session payment_status: unpaid
+		{"unpaid", "processing"},        // checkout session completed, payment on its way
 		{"pending", "pending"},
 		{"active", "pending"}, // unknown → pending
 		{"", "pending"},

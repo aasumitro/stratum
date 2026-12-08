@@ -1,6 +1,10 @@
 import type { BannerItem, BannerSeverity } from "@/components/shared/banner"
 import type { Invoice, Subscription } from "@/types/billing"
-import { isPeriodBackingInvoice } from "@/features/billing/utils"
+import {
+  isPeriodBackingInvoice,
+  latePaymentOnItsWay,
+  paymentInProgress,
+} from "@/features/billing/utils"
 import type { Translate } from "@/lib/i18n"
 
 // In-app twin of the backend's day-3/day-7 dunning email schedule.
@@ -13,10 +17,13 @@ import type { Translate } from "@/lib/i18n"
 //
 // The open invoice is read from invoices itself, not from a role-scoped flag:
 // every role that can see Billing gets the same banner for the same state.
+// processing names the invoices a payment is on its way for
+// (processingInvoiceIds): a grace held by one asks for nothing.
 export function computeDunningBanners(
   sub: Subscription | undefined,
   invoices: Invoice[],
-  t: Translate
+  t: Translate,
+  processing: Set<string> = new Set()
 ): BannerItem[] {
   if (!sub) return []
   const banners: BannerItem[] = []
@@ -26,7 +33,16 @@ export function computeDunningBanners(
   )
   const hasOpenPeriodInvoice = openPeriodInvoices.length > 0
 
-  if (sub.status === "expired" || sub.status === "cancelled") {
+  if (
+    (sub.status === "expired" || sub.status === "cancelled") &&
+    latePaymentOnItsWay(invoices, processing)
+  ) {
+    banners.push({
+      id: "dunning-expired-processing",
+      severity: "info",
+      message: t("billing.dunning.expiredProcessing"),
+    })
+  } else if (sub.status === "expired" || sub.status === "cancelled") {
     // An ended subscription — expired unpaid, or cancelled once its
     // cancellation took effect — comes back the same way: paying the open
     // invoice Resume issued reactivates it. Without one there's nothing to
@@ -45,6 +61,49 @@ export function computeDunningBanners(
             message: t("billing.dunning.expiredResume"),
           }
     )
+  } else if (sub.status === "grace" && !sub.scheduled_cancel_at) {
+    // The period ended with its renewal unpaid; access continues until
+    // grace_until. A payment already on its way (of the renewal, or of an
+    // extension, which ends grace too) holds it while it settles, and no other
+    // payment is taken meanwhile. An add-on increase cannot be pending in
+    // grace: entering it voids one, and grace refuses a new one. A cancellation
+    // in grace applies at once; the scheduled-cancel banner covers the moment
+    // before it does.
+    if (paymentInProgress(invoices, processing)) {
+      banners.push({
+        id: "dunning-grace-processing",
+        severity: "info",
+        message: t("billing.dunning.graceProcessing"),
+      })
+    } else {
+      const until = sub.grace_until ? new Date(sub.grace_until) : null
+      const daysLeft = until ? Math.ceil((until.getTime() - now) / 86400000) : 0
+      banners.push({
+        id: "dunning-grace",
+        severity: daysLeft <= 1 ? "critical" : "warning",
+        message: t("billing.dunning.grace", {
+          date: until
+            ? until.toLocaleDateString(undefined, {
+                year: "numeric",
+                month: "short",
+                day: "numeric",
+              })
+            : "—",
+        }),
+      })
+    }
+  } else if (
+    sub.status === "past_due" &&
+    paymentInProgress(invoices, processing)
+  ) {
+    // A payment of the subscription is on its way (a failed attempt, then the
+    // same checkout finished with a slower method, or an extension paid that
+    // way), and no other is taken until it settles.
+    banners.push({
+      id: "dunning-past-due-processing",
+      severity: "info",
+      message: t("billing.dunning.pastDueProcessing"),
+    })
   } else if (sub.status === "past_due" && hasOpenPeriodInvoice) {
     // A past_due subscription whose renewal invoice was voided by a
     // scheduled cancellation has nothing left to pay; the scheduled-cancel

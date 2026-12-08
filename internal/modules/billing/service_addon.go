@@ -93,7 +93,7 @@ func scopeAddonPrice(a *attachedAddonRecord, currency string) *attachedAddonReco
 // attachAddon attaches a new addon, or changes the quantity of one already
 // attached. Trialing subscriptions apply every change immediately, matching
 // today's behavior — trials have no paid period to protect and no revenue
-// at stake either way. Active/past_due/expired subscriptions apply a
+// at stake either way. Active/past_due/grace/expired subscriptions apply a
 // decrease by deferring it to renewal (never reducing entitlement
 // mid-period), same as before, but an increase — a brand-new attach or a
 // further bump on one already paid for — no longer applies immediately:
@@ -101,7 +101,8 @@ func scopeAddonPrice(a *attachedAddonRecord, currency string) *attachedAddonReco
 // (requestAddonIncrease), closing the revenue-collection gap where a raised
 // limit used to take effect with nothing billed until whatever invoice
 // happened next, up to a full cycle away. Whatever was priced from the old quantity
-// is reissued or dropped once the new one is live (repriceAfterAddonChange).
+// is reissued or dropped once the new one is live (repriceAfterAddonChange). In
+// grace an increase waits until the overdue renewal is paid.
 //
 // The lock-through-decision sequence runs inside its own transaction rather
 // than the group-level RLS transaction attachAddon's route used to run
@@ -137,6 +138,10 @@ func (s *service) attachAddon(ctx context.Context, organizationID, addonID strin
 		if sub, findErr = s.repo.findSubscriptionByID(txCtx, tx, sub.ID); findErr != nil {
 			return findErr
 		}
+		// Every change below voids or reissues something pending.
+		if err := s.refuseWhileProcessing(txCtx, sub); err != nil {
+			return err
+		}
 
 		existing, findErr := s.repo.findAttachedAddon(txCtx, tx, sub.ID, addonID)
 		existingQuantity, rowExists := 0, false
@@ -149,6 +154,12 @@ func (s *service) attachAddon(ctx context.Context, organizationID, addonID strin
 
 		switch {
 		case existingQuantity == 0 || quantity >= existingQuantity:
+			// In grace the period is over, so an increase would prorate to nothing and
+			// apply for free until the renewal is paid. Keeping the quantity (an undo of a
+			// scheduled decrease) adds nothing.
+			if sub.Status == statusGrace && quantity > existingQuantity {
+				return errGracePaymentRequired()
+			}
 			hadSchedule := rowExists && existing.ScheduledQuantity != nil
 			if hadSchedule && scheduleLocked(sub) {
 				return errAmendmentAlreadyPaid()
@@ -483,6 +494,12 @@ func (s *service) detachAddon(ctx context.Context, organizationID, addonID, chan
 	if sub, err = s.repo.findSubscriptionByID(ctx, s.querier(ctx), sub.ID); err != nil {
 		return apperr.Internal(addonDetachFailedCode, addonDetachFailedMsg, err)
 	}
+	if err := s.refuseWhileProcessing(ctx, sub); err != nil {
+		if _, ok := errors.AsType[*apperr.Error](err); ok {
+			return err
+		}
+		return apperr.Internal(addonDetachFailedCode, addonDetachFailedMsg, err)
+	}
 	existing, err := s.repo.findAttachedAddon(ctx, s.querier(ctx), sub.ID, addonID)
 	if err != nil {
 		return apperr.NotFound("ADDON_NOT_FOUND", "addon not found", ErrAddonNotFound)
@@ -538,6 +555,12 @@ func (s *service) undoScheduledAddonQuantityChange(
 		return nil, apperr.Internal("ADDON_UNDO_FAILED", "failed to undo scheduled addon change", err)
 	}
 	if sub, err = s.repo.findSubscriptionByID(ctx, s.querier(ctx), sub.ID); err != nil {
+		return nil, apperr.Internal("ADDON_UNDO_FAILED", "failed to undo scheduled addon change", err)
+	}
+	if err := s.refuseWhileProcessing(ctx, sub); err != nil {
+		if _, ok := errors.AsType[*apperr.Error](err); ok {
+			return nil, err
+		}
 		return nil, apperr.Internal("ADDON_UNDO_FAILED", "failed to undo scheduled addon change", err)
 	}
 	if scheduleLocked(sub) {

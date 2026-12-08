@@ -2,6 +2,9 @@ import { describe, expect, it, vi } from "vitest"
 import {
   computeAmendmentDiff,
   applyAmendmentDiff,
+  processingInvoiceIds,
+  paymentInProgress,
+  latePaymentOnItsWay,
   type AmendmentDiff,
 } from "./utils"
 import type { AttachedAddon } from "@/types/billing"
@@ -116,5 +119,43 @@ describe("applyAmendmentDiff", () => {
     applyAmendmentDiff(diff, attach, detach)
     expect(attach).toHaveBeenCalledWith({ addon_id: "extra-seat", quantity: 1 })
     expect(detach).not.toHaveBeenCalled()
+  })
+})
+
+describe("processingInvoiceIds", () => {
+  it("names only the invoices a payment is processing for", () => {
+    const ids = processingInvoiceIds([
+      { invoice_id: "inv-1", status: "processing" },
+      { invoice_id: "inv-2", status: "pending" },
+      { invoice_id: "inv-3", status: "expired" },
+    ])
+    expect([...ids]).toEqual(["inv-1"])
+  })
+})
+
+describe("paymentInProgress", () => {
+  it("is true only while a pending invoice has a payment processing", () => {
+    const processing = new Set(["inv-1"])
+    expect(
+      paymentInProgress([{ id: "inv-1", status: "pending" }], processing)
+    ).toBe(true)
+    expect(
+      paymentInProgress([{ id: "inv-1", status: "failed" }], processing)
+    ).toBe(false)
+    expect(
+      paymentInProgress([{ id: "inv-2", status: "pending" }], processing)
+    ).toBe(false)
+  })
+})
+
+describe("latePaymentOnItsWay", () => {
+  it("counts only a renewal or activation payment, whatever its invoice status", () => {
+    const processing = new Set(["renewal", "ext"])
+    expect(
+      latePaymentOnItsWay([{ id: "renewal", kind: "subscription" }], processing)
+    ).toBe(true)
+    expect(
+      latePaymentOnItsWay([{ id: "ext", kind: "extension" }], processing)
+    ).toBe(false)
   })
 })

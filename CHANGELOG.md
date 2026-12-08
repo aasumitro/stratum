@@ -6,9 +6,19 @@ versioning follows [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
-**Upgrade:** run `make migrate-up` (migrations `000016`–`000026`) before starting the API or worker. `000016` first
+**Upgrade:** run `make migrate-up` (migrations `000016`–`000027`) before starting the API or worker. `000016` first
 reconciles owner memberships to `organizations.owner_id` (the `owner_id` member becomes the one active owner, any other
 owner membership becomes admin; an organization whose `owner_id` has no membership is left as it is), then adds the index.
+Stop the API and the worker, migrate, then start both from this release, and upgrade Studio with them: no mixed pair is
+safe. A worker from this release beside an older API would expire a subscription whose renewal was paid in grace (an
+older API records the payment without ending grace). An older worker beside this API can open a second checkout beside
+a payment in progress, and its relay drops `billing.subscription.resume-covered`, whose queue only this release's worker
+declares, so a Resume a coupon covers in full would not finish. An older Studio's Void does not know a payment in
+progress, and its past-due watchlist and currency guard leave out `grace`. To roll back, stop the API and the worker,
+run `000027`'s down migration, then start the older binaries: this release reads `grace_until`, which the down drops,
+and an older worker never ends `grace`. The Stripe webhook endpoint must send
+`checkout.session.async_payment_succeeded` and `checkout.session.async_payment_failed`: a checkout completed unpaid now
+waits up to 14 days for one of them.
 
 ### Added
 
@@ -70,6 +80,25 @@ owner membership becomes admin; an organization whose `owner_id` has no membersh
   records an SPDX SBOM per image (syft). Third-party actions are pinned to a commit.
 - `SECURITY.md`: a vulnerability reporting policy with a placeholder contact (`security@your-domain.example`) for the
   adopting project to replace.
+- Billing: a renewal still unpaid when the period ends no longer cuts access at that second. The subscription enters
+  the new status `grace` for 7 days (`grace_until` on the subscription) with full access; the owner is told the date
+  (in-app and the `subscription_grace` email, en/id, event `billing.subscription.grace-started`) and, when it was
+  `active`, reminded on day 3 and day 6 (a `past_due` one keeps its own reminders). Paying the renewal returns it to
+  `active` with the period counted from the old end; unpaid, it expires at `grace_until`. Entering grace voids a pending
+  add-on increase, priced for the period that ended; a payment of it still processing is recorded for an operator to
+  refund when it lands. In grace a plan upgrade, a cycle switch, an add-on increase and Extend answer 422
+  `GRACE_PAYMENT_REQUIRED`; a downgrade or add-on decrease reissues the renewal; cancelling ends it at once. A trial gets
+  no grace unless its payment is processing. The Resume after a grace that ended unpaid is shorter by the grace days
+  used. Migration `000027`.
+- Billing: a Stripe checkout completed with a payment method that settles later (`payment_status: unpaid`) marks its
+  payment link `processing`. Paying the invoice again answers 409 `PAYMENT_PROCESSING`, and actions that would void or
+  reissue a pending invoice (plan change, downgrade and its undo, cancel, add-on changes, activate, Extend) answer 422
+  `PAYMENT_PROCESSING` until the provider reports the outcome; while one payment of a subscription is processing, no
+  other invoice of it can be paid either. Studio's Void, Mark paid and Change plan are refused meanwhile. A processing renewal or
+  extension holds grace up to 14 days after the period end; past that, Resume and plan or add-on changes wait for a
+  renewal payment still on its way, which reactivates the subscription when it lands. A processing payment counts for 14 days
+  after its checkout was created. `checkout.session.async_payment_failed` closes its checkout. The web app shows
+  "Payment processing" instead of Pay.
 
 ### Changed
 
@@ -84,6 +113,15 @@ owner membership becomes admin; an organization whose `owner_id` has no membersh
   move to that database. `make test` blanks the Postgres URLs, so its database tests skip. Neither writes into the
   dev database any more: a running local worker never relays the suite's outbox rows, and the relay tests never
   claim the dev data's due rows.
+- Billing: `status` on a subscription can be `grace`, `status` on a payment link `processing`, and `action` on a
+  subscription history entry `grace`. A client with a closed list of values needs all three. Studio's past-due
+  watchlist includes subscriptions in grace, and a currency cannot be deleted while a past-due or grace subscription
+  bills in it.
+- Dependencies Dependabot proposed, each at the newest release of its major that is at least 7 days old: Go
+  `go-redis` and `redisotel` 9.24.1, `golang-jwt` 5.4.0, `gopdf` 0.38.7; Studio `modernc.org/sqlite` 1.64.0; web
+  `@eslint/js` 10.0.1, `@tailwindcss/vite` and `tailwindcss` 4.3.5, `@tanstack/react-form` 1.33.6,
+  `rollup-plugin-visualizer` 7.3.0; Studio frontend `vite` 8.4.0, `typescript-eslint` 8.74, `tailwind-merge` 3.7.2,
+  `@types/node` 26.6.11, `@fontsource-variable/figtree` 5.3.0. TypeScript 7 waits until `typescript-eslint` supports it.
 
 ### Fixed
 
@@ -109,16 +147,19 @@ owner membership becomes admin; an organization whose `owner_id` has no membersh
 - Web and Studio: the moderate npm advisories (all from `minimatch` < 11.0.1, GHSA-g3hv-75wg-m249) are cleared:
   eslint 10.15 and typescript-eslint 8.73, plus an `overrides` entry giving the `shadcn` CLI's `ts-morph` `minimatch`
   11. `npm audit` reports 0 vulnerabilities in both.
+- Web and Studio: newer npm advisories are cleared by lockfile updates only: `cross-spawn` 7.1.2 (critical on Windows:
+  GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f) and `minimatch` 11.0.10 (low: GHSA-3924-r96c-gp9w).
 - Billing: a Xendit invoice callback with status `SETTLED` now counts as the payment. It used to read as pending,
   so an invoice whose `PAID` callback never arrived stayed unpaid. `SETTLED` is deduplicated under the same key as
   `PAID`, so receiving both pays the invoice once, and keys already stored stay valid. Not retroactive: an invoice
   whose `SETTLED` was acknowledged before this change still needs marking paid by hand.
 - Billing: a `PENDING` or unrecognized Xendit callback is acknowledged without changing anything, and an unrecognized
   one is logged. Before, it was written onto the payment link and could reopen an expired or failed checkout.
-- Billing: an expired payment link now only ever moves to paid, for every provider. A later pending or failure report
-  (such as Stripe's completed-but-unpaid for an async payment method finishing after the checkout was closed) no
-  longer reopens it as payable, or marks the subscription `past_due` and sends dunning for an invoice that was
-  already settled or voided. A paid report still applies.
+- Billing: an expired payment link now only ever moves to paid, for every provider, or to `processing` (which takes no
+  payment) for an ended subscription's closed renewal or activation. Any other later pending or failure report (such as
+  Stripe's completed-but-unpaid for an async payment method finishing after the checkout was closed) no longer reopens
+  it as payable, or marks the subscription `past_due` and sends dunning for an invoice that was already settled or
+  voided. A paid report still applies.
 - Web: `vite.config.ts` loads Vitest's config types (`///` instead of `//` on the reference), so the `test` block
   is type-checked, and `tsconfig.node.json` turns on `strict` like the app and e2e configs.
 - Organization (API): leaving an organization and transferring ownership no longer send raw internal errors to

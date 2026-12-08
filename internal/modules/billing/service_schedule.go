@@ -126,7 +126,7 @@ func scheduleDue(sub *subscriptionRecord, check events.SubscriptionCheck, now ti
 		return false, false
 	}
 	switch sub.Status {
-	case statusActive, statusPastDue:
+	case statusActive, statusPastDue, statusGrace:
 		if !scheduleLocked(sub) {
 			// Unpaid at the boundary: the expiry ends the subscription and
 			// queues this again. Paid late: the payment queues it again.

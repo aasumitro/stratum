@@ -128,6 +128,7 @@ func (s *service) createPaymentLink(
 	ctx context.Context, subjectType, subjectID, invoiceID string,
 ) (*paymentLinkRecord, error) {
 	var inv *invoiceRecord
+	var processing bool
 	err := s.withOrgTx(ctx, subjectType, subjectID, func(tx db.Querier) error {
 		txCtx := db.WithQuerier(ctx, tx)
 		var findErr error
@@ -136,6 +137,10 @@ func (s *service) createPaymentLink(
 		} else {
 			inv, findErr = s.repo.findInvoiceByID(txCtx, tx, invoiceID)
 		}
+		if findErr != nil {
+			return findErr
+		}
+		processing, findErr = s.paymentOnItsWay(txCtx, tx, inv)
 		return findErr
 	})
 	if err != nil {
@@ -143,6 +148,9 @@ func (s *service) createPaymentLink(
 	}
 	if inv.Status != statusPending {
 		return nil, ErrInvoiceNotPayable
+	}
+	if processing {
+		return nil, ErrPaymentProcessing
 	}
 
 	var existing *paymentLinkRecord
@@ -201,17 +209,37 @@ func (s *service) createPaymentLink(
 		link, err = s.repo.insertPaymentLink(txCtx, tx, linkID, invoiceID, provider, inv.Currency,
 			inv.AmountCents, &result.ExternalID, &result.URL, result.ExpiresAt)
 		if errors.Is(err, pgx.ErrNoRows) {
-			// The invoice closed while the provider created this checkout, so
-			// close the checkout too: paid, it would take money for nothing.
+			// The invoice closed, or a payment of it began, while the provider
+			// created this checkout, so close the checkout too: paid, it would take
+			// money for nothing.
+			if processing, err = s.repo.hasProcessingPayment(txCtx, tx, inv.SubscriptionID); err != nil {
+				return err
+			}
 			return enqueueCheckoutExpiry(txCtx, tx, subjectID,
 				[]closedLink{{Provider: provider, ExternalID: result.ExternalID}})
 		}
 		return err
 	})
 	if insErr == nil && link == nil {
+		if processing {
+			return nil, ErrPaymentProcessing
+		}
 		return nil, ErrInvoiceNotPayable
 	}
 	return link, insErr
+}
+
+// paymentOnItsWay reports whether a payment of inv must wait for one already on its
+// way: a payment of any of the subscription's pending invoices is processing (one
+// payment at a time, or the effects of the second could close the invoice the first
+// lands on), or inv would bring an ended subscription back while the payment of the
+// invoice its end closed is still processing.
+func (s *service) paymentOnItsWay(ctx context.Context, q db.Querier, inv *invoiceRecord) (bool, error) {
+	processing, err := s.repo.hasProcessingPayment(ctx, q, inv.SubscriptionID)
+	if err != nil || processing || !isPeriodBacking(inv.Kind) {
+		return processing, err
+	}
+	return s.repo.latePaymentProcessing(ctx, q, inv.SubscriptionID)
 }
 
 // enqueueCheckoutExpiry queues closing each link's hosted checkout at its
@@ -317,6 +345,8 @@ func (s *service) createPaymentLinkForOwner(
 			return nil, apperr.NotFound("INVOICE_NOT_FOUND", "invoice not found", err)
 		case errors.Is(err, ErrInvoiceNotPayable):
 			return nil, apperr.Validation("UNPROCESSABLE", err.Error())
+		case errors.Is(err, ErrPaymentProcessing):
+			return nil, apperr.Conflict(paymentProcessingCode, paymentProcessingMsg)
 		default:
 			return nil, apperr.Internal("PAYMENT_LINK_CREATE_FAILED", "failed to create payment link",
 				fmt.Errorf("invoice %s: %w", invoiceID, err))

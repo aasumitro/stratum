@@ -35,7 +35,7 @@ vi.mock("@/lib/api/axios", () => ({
 
 import { api } from "@/lib/api/axios"
 import { AddonsSection } from "./addons-section"
-import type { AttachedAddon, Invoice } from "@/types/billing"
+import type { AttachedAddon, Invoice, PaymentLink } from "@/types/billing"
 import type { Addon } from "@/types/reference"
 
 const organizationId = "org-1"
@@ -90,7 +90,7 @@ function attachedAddon(overrides: Partial<AttachedAddon> = {}): AttachedAddon {
   }
 }
 
-function subscription(status: "active" | "trialing" = "active") {
+function subscription(status: "active" | "trialing" | "grace" = "active") {
   return {
     id: "sub-1",
     subject_type: "organization",
@@ -106,9 +106,10 @@ function subscription(status: "active" | "trialing" = "active") {
 }
 
 function setupApi({
-  status = "active" as "active" | "trialing",
+  status = "active" as "active" | "trialing" | "grace",
   attached = [attachedAddon()],
   invoices = [] as Invoice[],
+  links = [] as PaymentLink[],
 }) {
   vi.mocked(api.get).mockImplementation((url: string) => {
     if (url === "/v1/organizations")
@@ -139,6 +140,8 @@ function setupApi({
       return Promise.resolve(httpResponse(subscription(status)))
     if (url === `/v1/organizations/${organizationId}/billing/preview`)
       return Promise.resolve(httpResponse({}))
+    if (url === `/v1/organizations/${organizationId}/billing/payment-links`)
+      return Promise.resolve(httpResponse(links))
     return Promise.reject(new Error(`unexpected GET ${url}`))
   })
 }
@@ -199,6 +202,15 @@ describe("AddonsSection", () => {
     await screen.findByText("Scheduled for removal at renewal on Sep 1, 2026")
   })
 
+  it("tells the owner in grace that add-ons wait for the overdue renewal", async () => {
+    setupApi({ status: "grace", attached: [attachedAddon()] })
+    renderAddonsSection()
+
+    await screen.findByText(
+      "Your renewal is overdue. Add-ons can be added or increased again once it is paid."
+    )
+  })
+
   it("shows no badge when nothing is scheduled", async () => {
     setupApi({ status: "active", attached: [attachedAddon()] })
     renderAddonsSection()
@@ -256,6 +268,63 @@ describe("AddonsSection", () => {
 
     await screen.findByText("→ 8 pending payment")
     await screen.findByRole("button", { name: "Pay" })
+  })
+
+  it("hides Pay on the increase while another payment of the subscription is processing", async () => {
+    const increase: Invoice = {
+      id: "inv-pending-2",
+      subscription_id: "sub-1",
+      amount_cents: 500,
+      tax_rate_bps: 0,
+      tax_cents: 0,
+      currency: "USD",
+      status: "pending",
+      kind: "addon_increase",
+      switch_to_annual: false,
+      created_at: "2026-08-03T00:00:00Z",
+      updated_at: "2026-08-03T00:00:00Z",
+    }
+    const renewal: Invoice = {
+      ...increase,
+      id: "inv-renewal",
+      kind: "subscription",
+    }
+    setupApi({
+      status: "active",
+      attached: [
+        attachedAddon({
+          quantity: 3,
+          pending_quantity: 8,
+          pending_invoice_id: increase.id,
+        }),
+      ],
+      invoices: [increase, renewal],
+      links: [
+        {
+          id: "pl-1",
+          invoice_id: renewal.id,
+          provider: "stripe",
+          currency: "USD",
+          amount_cents: 500,
+          status: "processing",
+          created_at: "2026-08-03T00:00:00Z",
+        },
+      ],
+    })
+    renderAddonsSection()
+
+    await screen.findByText("→ 8 pending payment")
+    // The row renders once the add-ons load, before the invoices and links
+    // that decide whether Pay shows, so wait for both before checking it is
+    // absent.
+    await waitFor(() => {
+      for (const key of [
+        ["billing", organizationId, "invoices"],
+        ["billing", organizationId, "payment-links"],
+      ])
+        expect(queryClient.getQueryState(key)?.status).toBe("success")
+    })
+    expect(screen.queryByRole("button", { name: "Pay" })).toBeNull()
   })
 
   it("shows no pending badge when nothing is pending", async () => {

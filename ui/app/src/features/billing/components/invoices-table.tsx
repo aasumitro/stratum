@@ -15,10 +15,16 @@ import { PdfButton } from "@/features/billing/components/pdf-button"
 import { PreviewButton } from "@/features/billing/components/preview-button"
 import { PayButton } from "@/features/billing/components/pay-button"
 import {
+  useBillingSubscription,
   useInvoices,
   usePaymentLinks,
   usePayments,
 } from "@/features/billing/hooks"
+import {
+  latePaymentOnItsWay,
+  paymentInProgress,
+  processingInvoiceIds,
+} from "@/features/billing/utils"
 import { usePermissions } from "@/hooks/use-permissions"
 import { formatMoney } from "@/lib/format"
 import { cn } from "@/lib/ui"
@@ -58,7 +64,8 @@ export function InvoicesTable({ organizationId }: Props) {
   const [search, setSearch] = useState("")
   const [expandedId, setExpandedId] = useState<string | null>(null)
   const { data, isLoading } = useInvoices(organizationId, isOwner)
-  const { data: linksData } = usePaymentLinks(organizationId)
+  const { data: linksData, isLoading: linksLoading } =
+    usePaymentLinks(organizationId)
   const { data: paymentsData } = usePayments(organizationId)
   const allPayments = paymentsData?.data ?? []
   const paymentsByInvoice = new Map<string, typeof allPayments>()
@@ -85,6 +92,18 @@ export function InvoicesTable({ organizationId }: Props) {
       .filter((l) => l.status === "pending")
       .map((l) => l.invoice_id)
   )
+  // A payment already on its way blocks paying every pending invoice of the
+  // subscription until it settles. On an ended subscription so does the payment
+  // of the renewal its end closed (it brings the subscription back itself), which
+  // in practice blocks the Resume invoice.
+  const { data: subData, isLoading: subLoading } =
+    useBillingSubscription(organizationId)
+  const ended =
+    subData?.data?.status === "expired" || subData?.data?.status === "cancelled"
+  const processing = processingInvoiceIds(linksData?.data ?? [])
+  const payBlocked =
+    paymentInProgress(allInvoices, processing) ||
+    (ended && latePaymentOnItsWay(allInvoices, processing))
   return (
     <Card id="billing-invoices" className="scroll-mt-6">
       <CardHeader className="flex flex-col gap-4 space-y-0 pb-4 sm:flex-row sm:items-center sm:justify-between">
@@ -256,13 +275,23 @@ export function InvoicesTable({ organizationId }: Props) {
                           {formatMoney(inv.amount_cents, inv.currency)}
                         </span>
                         <div className="flex items-center justify-end gap-1">
-                          <PayButton
-                            invoiceId={inv.id}
-                            organizationId={organizationId}
-                            amountCents={inv.amount_cents}
-                            currency={inv.currency}
-                            awaitingPayment={openLinkByInvoice.has(inv.id)}
-                          />
+                          {processing.has(inv.id) ? (
+                            <span className="rounded-full bg-blue-500/10 px-2 py-0.5 text-xs font-medium text-blue-600 dark:text-blue-400">
+                              {t("billing.invoices.paymentProcessing")}
+                            </span>
+                          ) : payBlocked ? (
+                            <span className="text-xs text-muted-foreground">
+                              {t("billing.invoices.waitingForPayment")}
+                            </span>
+                          ) : linksLoading || subLoading ? null : (
+                            <PayButton
+                              invoiceId={inv.id}
+                              organizationId={organizationId}
+                              amountCents={inv.amount_cents}
+                              currency={inv.currency}
+                              awaitingPayment={openLinkByInvoice.has(inv.id)}
+                            />
+                          )}
                         </div>
                       </div>
                     )}

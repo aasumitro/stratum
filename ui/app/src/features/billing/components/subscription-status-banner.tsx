@@ -33,24 +33,31 @@ export function SubscriptionStatusBanner({
 }: Props) {
   const { t } = useTranslation()
 
-  // Scheduled cancellation: status stays active/trialing/past_due until the
+  // Scheduled cancellation: status stays active/trialing/past_due/grace until the
   // cancellation takes effect at the end of the period (or trial), so this
   // is a sub-state status alone doesn't capture. Once it applies, status is
   // "cancelled" and the dunning banner (billing-layout.tsx) takes over.
   if (sub.scheduled_cancel_at && sub.status !== "cancelled") {
+    // In grace the paid period has already ended: the cancellation applies
+    // within moments, and there is nothing left to undo.
+    const inGrace = sub.status === "grace"
     return (
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3">
         <div>
           <p className="text-sm font-semibold text-amber-700 dark:text-amber-400">
-            {t("billing.states.scheduledCancelTitle")}
+            {inGrace
+              ? t("billing.cancel.graceSuccessTitle")
+              : t("billing.states.scheduledCancelTitle")}
           </p>
           <p className="mt-0.5 text-xs text-amber-600/80 dark:text-amber-500/80">
-            {t("billing.states.scheduledCancelDescription", {
-              date: formatDate(sub.period_end),
-            })}
+            {inGrace
+              ? t("billing.cancel.graceSuccessDescription")
+              : t("billing.states.scheduledCancelDescription", {
+                  date: formatDate(sub.period_end),
+                })}
           </p>
         </div>
-        {isOwner && (
+        {isOwner && !inGrace && (
           <Button
             size="sm"
             variant="outline"
@@ -95,7 +102,7 @@ export function SubscriptionStatusBanner({
     )
   }
 
-  // past_due, expired and cancelled render nothing here on purpose: the
+  // past_due, grace, expired and cancelled render nothing here on purpose: the
   // dunning banner at the top of the page (billing-layout.tsx) shows each of
   // them once, with the action that resolves it — same state, one banner.
   return null

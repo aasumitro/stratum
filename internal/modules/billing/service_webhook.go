@@ -23,6 +23,9 @@ type webhookLinkRef struct {
 	externalID string
 	invoiceID  string
 	linkID     string
+	// closesCheckout marks a report that ends its checkout for good: once
+	// applied, the link is expired, so only a paid report can change it again.
+	closesCheckout bool
 }
 
 // webhookOutcome collects the events/scheduling a webhook triggers while its
@@ -41,6 +44,9 @@ type webhookOutcome struct {
 	// suspension from, once the transaction that reactivated it commits (see
 	// afterOutcome).
 	unsuspendOrgID string
+	// noDunning keeps failed from queueing the day-3/day-7 notices: a
+	// subscription in grace already has its own.
+	noDunning bool
 }
 
 // afterOutcome runs what a paid outcome leaves for after its transaction
@@ -98,6 +104,8 @@ func enqueueWebhookOutcome(ctx context.Context, tx db.Querier, outcome *webhookO
 			"billing", outcome.failed.OrgID, *outcome.failed); err != nil {
 			return err
 		}
+	}
+	if outcome.failed != nil && !outcome.noDunning {
 		if err := events.EnqueueDelayed(ctx, tx, events.ExchangeBilling, events.RoutingKeySubscriptionPaymentRemind,
 			"billing", outcome.failed.OrgID, *outcome.failed, 3*24*time.Hour); err != nil {
 			return err
@@ -150,7 +158,8 @@ func (s *service) processWebhook(ctx context.Context, provider, eventID string, 
 // invoice (applyInvoicePayment), minus the billing.payments row, since no
 // provider took the money. Only a pending invoice moves; one already
 // settled (paid, void, failed) or gone is logged and acknowledged, since
-// redelivering it would change nothing.
+// redelivering it would change nothing. So is one of a subscription whose
+// payment is processing: that payment would then arrive for a paid or closed invoice.
 func (s *service) applyMarkedPaid(ctx context.Context, invoiceID string) error {
 	var outcome *webhookOutcome
 	err := db.WithTx(ctx, s.pool, func(tx db.Querier) error {
@@ -165,6 +174,18 @@ func (s *service) applyMarkedPaid(ctx context.Context, invoiceID string) error {
 		}
 		if err := s.repo.lockSubscriptionForUpdate(txCtx, tx, inv.SubscriptionID); err != nil {
 			return fmt.Errorf("billing.applyMarkedPaid: lock subscription: %w", err)
+		}
+		// A customer's payment of the subscription is on its way: marking this one
+		// paid would either leave that payment landing on a paid invoice, or apply
+		// effects that close the invoice it lands on. Studio refuses this too; a
+		// request already queued is dropped.
+		processing, err := s.paymentOnItsWay(txCtx, tx, inv)
+		if err != nil {
+			return fmt.Errorf("billing.applyMarkedPaid: %w", err)
+		}
+		if processing {
+			slog.Warn("billing.applyMarkedPaid: a payment of the subscription is processing, not marked paid", "invoice_id", invoiceID)
+			return nil
 		}
 		now := time.Now()
 		applied, err := s.repo.markInvoicePaid(txCtx, tx, invoiceID, now)
@@ -236,8 +257,15 @@ func (s *service) handleWebhook(ctx context.Context, ref webhookLinkRef, normali
 
 	// A paid link is settled: no later report about the same checkout, such as
 	// a redelivered "completed but unpaid" from an async payment method, may
-	// make it look payable again.
+	// make it look payable again. A failure already applied from one attempt is
+	// not applied again when the checkout's own failure follows; the checkout is
+	// only closed.
 	if link.status == normalizedStatus || link.status == statusPaid {
+		if ref.closesCheckout && link.status == statusFailed {
+			if err := s.repo.updatePaymentLinkStatus(ctx, s.querier(ctx), link.linkID, statusExpired); err != nil {
+				return nil, fmt.Errorf("billing.handleWebhook: close checkout: %w", err)
+			}
+		}
 		return nil, nil
 	}
 
@@ -247,12 +275,35 @@ func (s *service) handleWebhook(ctx context.Context, ref webhookLinkRef, normali
 	// completed-but-unpaid). Nothing failed: the invoice was settled, voided, or has
 	// a newer checkout, so past_due and a dunning notice would be false, and making
 	// the closed checkout payable again would be wrong. A paid report still applies
-	// below, so no payment is ever lost.
+	// below, so no payment is ever lost. One exception: a checkout of an ended
+	// subscription's renewal or activation completed with a slower method in the
+	// moment between closing it here and at the provider. That payment brings the
+	// subscription back when it lands, so it is recorded as processing (which takes
+	// no payment) for Resume to wait for it.
 	if link.status == statusExpired && normalizedStatus != statusPaid {
+		if normalizedStatus != statusProcessing {
+			return nil, nil
+		}
+		late, err := s.lateCheckoutCompleted(ctx, link)
+		if err != nil || !late {
+			return nil, err
+		}
+		if err := s.repo.updatePaymentLinkStatus(ctx, s.querier(ctx), link.linkID, statusProcessing); err != nil {
+			return nil, fmt.Errorf("billing.handleWebhook: update payment link status: %w", err)
+		}
+		return nil, nil
+	}
+	// A processing payment only ever settles: paid, failed, or closed. A report
+	// that it is still on its way changes nothing.
+	if link.status == statusProcessing && normalizedStatus == statusPending {
 		return nil, nil
 	}
 
-	if err := s.repo.updatePaymentLinkStatus(ctx, s.querier(ctx), link.linkID, normalizedStatus); err != nil {
+	linkStatus := normalizedStatus
+	if ref.closesCheckout {
+		linkStatus = statusExpired
+	}
+	if err := s.repo.updatePaymentLinkStatus(ctx, s.querier(ctx), link.linkID, linkStatus); err != nil {
 		return nil, fmt.Errorf("billing.handleWebhook: update payment link status: %w", err)
 	}
 
@@ -306,6 +357,19 @@ func (s *service) handleWebhook(ctx context.Context, ref webhookLinkRef, normali
 		if err := s.applyInvoicePayment(ctx, outcome, link, pl, changedByWebhook, now); err != nil {
 			return nil, err
 		}
+		return outcome, nil
+	}
+
+	// A checkout of an invoice closed since (paid another way, voided, or failed
+	// when the subscription ended) owes nothing any more: its report changes only
+	// its link. A processing payment keeps its link open after such a close, so its
+	// failure can still arrive.
+	inv, err := s.repo.findInvoiceByID(ctx, s.querier(ctx), link.invoiceID)
+	if err != nil {
+		return nil, fmt.Errorf("billing.handleWebhook: find invoice: %w", err)
+	}
+	if inv.Status != statusPending {
+		return outcome, nil
 	}
 
 	// An expired checkout closes only its link. Nobody tried to pay and failed:
@@ -315,30 +379,79 @@ func (s *service) handleWebhook(ctx context.Context, ref webhookLinkRef, normali
 		outcome.failed = &events.InvoiceFailed{OrgID: link.subjectID, InvoiceID: link.invoiceID, FailedAt: time.Now()}
 	}
 
+	sub, err := s.repo.findSubscriptionByID(ctx, s.querier(ctx), link.subscriptionID)
+	if err != nil {
+		return nil, fmt.Errorf("billing.handleWebhook: find subscription: %w", err)
+	}
+
 	// Mark subscription past_due on a confirmed payment failure so callers can
 	// gate access without waiting for the subscription-check to fire at
 	// period_end. Only a failed payment for a period-backing invoice
 	// ("subscription" renewal or "activation") means the subscription's own
 	// period is unpaid — a failed "extension" or "addon_increase" payment is
 	// additive, the current period is still covered, so past-dueing it would
-	// wrongly mark a current subscription for termination at period_end.
+	// wrongly mark a current subscription for termination at period_end. A
+	// subscription in grace stays there: its period is already over, and its
+	// dunning notices are already queued.
 	if normalizedStatus == statusFailed {
-		sub, err := s.repo.findSubscriptionByID(ctx, s.querier(ctx), link.subscriptionID)
-		if err != nil {
-			return nil, fmt.Errorf("billing.handleWebhook: find subscription for past-due check: %w", err)
-		}
-		inv, err := s.repo.findInvoiceByID(ctx, s.querier(ctx), link.invoiceID)
-		if err != nil {
-			return nil, fmt.Errorf("billing.handleWebhook: find invoice for past-due check: %w", err)
-		}
-		if sub.Status == statusActive && isPeriodBacking(inv.Kind) {
+		switch {
+		case sub.Status == statusActive && isPeriodBacking(inv.Kind):
 			if err := s.repo.updateSubscriptionStatus(ctx, s.querier(ctx), sub.ID, statusPastDue); err != nil {
 				return nil, fmt.Errorf("billing.handleWebhook: mark subscription past due: %w", err)
 			}
+		case sub.Status == statusGrace:
+			outcome.noDunning = true
+		}
+	}
+
+	// A processing payment that will not arrive no longer holds grace past
+	// grace_until: the check decides at once whether grace is over.
+	if link.status == statusProcessing && sub.Status == statusGrace {
+		if err := s.enqueueCheckAt(ctx, sub, time.Now()); err != nil {
+			return nil, fmt.Errorf("billing.handleWebhook: %w", err)
 		}
 	}
 
 	return outcome, nil
+}
+
+// lateCheckoutCompleted reports whether a payment of link's invoice, closed
+// without payment, would bring its ended subscription back (lateRecoverable).
+func (s *service) lateCheckoutCompleted(ctx context.Context, link *paymentLinkSubject) (bool, error) {
+	inv, err := s.repo.findInvoiceByID(ctx, s.querier(ctx), link.invoiceID)
+	if err != nil {
+		return false, fmt.Errorf("billing.lateCheckoutCompleted: find invoice: %w", err)
+	}
+	sub, err := s.repo.findSubscriptionByID(ctx, s.querier(ctx), link.subscriptionID)
+	if err != nil {
+		return false, fmt.Errorf("billing.lateCheckoutCompleted: find subscription: %w", err)
+	}
+	recoverable, err := s.lateRecoverable(ctx, inv, sub)
+	if err != nil {
+		return false, fmt.Errorf("billing.lateCheckoutCompleted: %w", err)
+	}
+	return recoverable, nil
+}
+
+// lateRecoverable reports whether a payment of inv, closed without payment
+// (failed, or voided), brings sub back: inv is a renewal or activation, sub has
+// ended, its organization was not deleted, and nothing it buys grew since inv
+// was issued (reactivating reads the current plan, cycle and add-ons).
+func (s *service) lateRecoverable(ctx context.Context, inv *invoiceRecord, sub *subscriptionRecord) (bool, error) {
+	closed := inv.Status == statusFailed || inv.Status == statusVoid
+	ended := sub.Status == statusExpired || sub.Status == statusCancelled
+	if !closed || !ended || !isPeriodBacking(inv.Kind) {
+		return false, nil
+	}
+	deleted, err := s.subjectDeleted(ctx, sub)
+	if err != nil || deleted {
+		return false, err
+	}
+	changed, err := s.repo.purchaseGrewSince(ctx, s.querier(ctx), sub.ID, inv.CreatedAt)
+	if err != nil {
+		return false, err
+	}
+	return !changed, nil
 }
 
 // applyInvoicePayment applies what a confirmed payment of link.invoiceID
@@ -409,9 +522,10 @@ func (s *service) applyPaidEffect(
 	case sub.Status == statusCancelled && isPeriodBacking(inv.Kind):
 		return s.applyExpiredReactivation(ctx, outcome, link, sub, paidBy, now)
 	// An extension can only be requested while active, but a renewal
-	// that fails before it is paid leaves the subscription past_due —
-	// the months were still paid for.
-	case (sub.Status == statusActive || sub.Status == statusPastDue) && inv.Kind == invoiceKindExtension:
+	// that fails before it is paid leaves the subscription past_due, and one
+	// unpaid at period_end leaves it in grace — the months were still paid for.
+	case (sub.Status == statusActive || sub.Status == statusPastDue || sub.Status == statusGrace) &&
+		inv.Kind == invoiceKindExtension:
 		return s.applyExtensionPayment(ctx, outcome, link, inv, sub, paidBy)
 	// Three invoice kinds reach this switch: "activation" (a
 	// subscription's very first invoice, or a skip-trial activation,
@@ -424,8 +538,8 @@ func (s *service) applyPaidEffect(
 	// is past the *existing* period_end, with no awareness that a
 	// renewal was paid, so an on-time payer got suspended on schedule
 	// anyway.
-	case (sub.Status == statusActive || sub.Status == statusTrialing || sub.Status == statusPastDue) &&
-		inv.Kind == invoiceKindSubscription:
+	case (sub.Status == statusActive || sub.Status == statusTrialing || sub.Status == statusPastDue ||
+		sub.Status == statusGrace) && inv.Kind == invoiceKindSubscription:
 		return s.applyRenewalPayment(ctx, outcome, inv, sub, paidBy)
 	case (sub.Status == statusActive || sub.Status == statusPastDue) && inv.Kind == invoiceKindActivation:
 		return s.applyActivationPayment(ctx, outcome, sub)
@@ -532,19 +646,9 @@ func (s *service) recoverLatePayment(ctx context.Context, invoiceID, subscriptio
 	if err != nil {
 		return false, fmt.Errorf("billing.recoverLatePayment: find subscription: %w", err)
 	}
-	closed := inv.Status == statusFailed || inv.Status == statusVoid
-	ended := sub.Status == statusExpired || sub.Status == statusCancelled
-	recoverable := closed && ended && isPeriodBacking(inv.Kind)
-	if recoverable {
-		deleted, err := s.subjectDeleted(ctx, sub)
-		if err != nil {
-			return false, fmt.Errorf("billing.recoverLatePayment: %w", err)
-		}
-		changed, err := s.repo.purchaseGrewSince(ctx, s.querier(ctx), sub.ID, inv.CreatedAt)
-		if err != nil {
-			return false, fmt.Errorf("billing.recoverLatePayment: %w", err)
-		}
-		recoverable = !deleted && !changed
+	recoverable, err := s.lateRecoverable(ctx, inv, sub)
+	if err != nil {
+		return false, fmt.Errorf("billing.recoverLatePayment: %w", err)
 	}
 	if !recoverable {
 		slog.Warn("billing.recoverLatePayment: paid webhook for a non-pending invoice not applied",
@@ -600,6 +704,14 @@ func (s *service) applyExpiredReactivation(
 	if cycle == cycleYearly {
 		periodEnd = now.AddDate(1, 0, 0)
 	}
+	// A subscription whose grace ended unpaid had those days already: the period
+	// it comes back with is shorter by them, or expiring out of grace and paying
+	// again would add them to every cycle. clearTrialEndAndUpdatePeriod clears the
+	// record below, so this applies once.
+	if sub.GraceUntil != nil && sub.PeriodEnd != nil {
+		used := min(max(sub.GraceUntil.Sub(*sub.PeriodEnd), 0), processingMaxDays*24*time.Hour)
+		periodEnd = periodEnd.Add(-used)
+	}
 	if err := s.repo.updateSubscriptionStatus(ctx, s.querier(ctx), sub.ID, statusActive); err != nil {
 		return fmt.Errorf("billing.applyExpiredReactivation: reactivate subscription: %w", err)
 	}
@@ -644,8 +756,8 @@ func (s *service) applyExpiredReactivation(
 
 // applyExtensionPayment applies a paid extension invoice: rolls the
 // subscription's period forward by the invoice's total months (and converts
-// its cycle to yearly, if requested) and records the extension. A past_due
-// subscription returns to active: the failed renewal backed the period that
+// its cycle to yearly, if requested) and records the extension. A past_due or
+// grace subscription returns to active: the unpaid renewal backed the period that
 // started at the old period_end, which the extension now covers, so nothing
 // is overdue. That renewal is voided, since paying it would stack another cycle and
 // its checkout expiring would past-due a subscription with months left; the
@@ -686,9 +798,14 @@ func (s *service) applyExtensionPayment(
 	} else if err := s.repo.updateSubscriptionPeriod(ctx, s.querier(ctx), sub.ID, *sub.PeriodStart, newPeriodEnd); err != nil {
 		return fmt.Errorf("billing.applyExtensionPayment: apply extension period: %w", err)
 	}
-	if sub.Status == statusPastDue {
+	switch sub.Status {
+	case statusPastDue:
 		if err := s.repo.updateSubscriptionStatus(ctx, s.querier(ctx), sub.ID, statusActive); err != nil {
 			return fmt.Errorf("billing.applyExtensionPayment: reactivate past-due subscription: %w", err)
+		}
+	case statusGrace:
+		if err := s.repo.leaveGrace(ctx, s.querier(ctx), sub.ID); err != nil {
+			return fmt.Errorf("billing.applyExtensionPayment: %w", err)
 		}
 	}
 	// The added months were priced at the live plan, so a schedule waiting for
@@ -719,8 +836,8 @@ func (s *service) applyExtensionPayment(
 // subscription's period forward one cycle from its current period_end
 // (never from now — the invoice is paid up to 3 days early, and starting
 // the new period at payment time would shave those days off the customer's
-// paid term), converting a trialing or past_due subscription back to active
-// in the same move. A pending addon increase was priced for the days left in the old
+// paid term), converting a trialing, past_due or grace subscription back to
+// active in the same move. A pending addon increase was priced for the days left in the old
 // period, and paid afterwards would carry the new quantity through this one. A pending
 // extension would stack on it and could pass the runway cap it was checked against.
 // Both are voided. Mutates outcome in place.
@@ -758,6 +875,14 @@ func (s *service) applyRenewalPayment(
 		}
 		if err := s.repo.updateSubscriptionStatus(ctx, s.querier(ctx), sub.ID, statusActive); err != nil {
 			return fmt.Errorf("billing.applyRenewalPayment: reactivate past-due subscription: %w", err)
+		}
+	case statusGrace:
+		// Still from the old end: the grace days were access the renewal pays for.
+		if err := s.repo.updateSubscriptionPeriod(ctx, s.querier(ctx), sub.ID, *sub.PeriodStart, periodEnd); err != nil {
+			return fmt.Errorf("billing.applyRenewalPayment: roll over subscription period after grace: %w", err)
+		}
+		if err := s.repo.leaveGrace(ctx, s.querier(ctx), sub.ID); err != nil {
+			return fmt.Errorf("billing.applyRenewalPayment: %w", err)
 		}
 	default:
 		if err := s.repo.updateSubscriptionPeriod(ctx, s.querier(ctx), sub.ID, *sub.PeriodStart, periodEnd); err != nil {

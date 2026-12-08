@@ -2313,7 +2313,7 @@ const docTemplate = `{
                         }
                     },
                     "422": {
-                        "description": "not trialing, a cancellation is scheduled (CANCELLATION_SCHEDULED), or the plan has no price (PLAN_NOT_SELF_SERVICE)",
+                        "description": "not trialing, a cancellation is scheduled (CANCELLATION_SCHEDULED), the plan has no price (PLAN_NOT_SELF_SERVICE), or a payment is processing (PAYMENT_PROCESSING)",
                         "schema": {
                             "$ref": "#/definitions/Payload"
                         }
@@ -2381,7 +2381,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Owner only. Requires step-up MFA (aal2) if the caller has MFA enabled. On a\ntrialing subscription the requested quantity applies immediately. On any other\nsubscription status, an increase (including a brand-new attach) instead creates a\nday-prorated invoice and returns the addon record with pending_quantity/\npending_invoice_id set — the live quantity only rises once that invoice is\nconfirmed paid. A decrease still schedules for the next renewal. While a\ncancellation is scheduled, a decrease is refused with 422\nCANCELLATION_SCHEDULED on every status, trialing included. An increase is refused\nwith 422 PERIOD_INVOICE_PENDING while the first invoice is unpaid, or on an ended\nsubscription while its Resume invoice is pending.",
+                "description": "Owner only. Requires step-up MFA (aal2) if the caller has MFA enabled. On a\ntrialing subscription the requested quantity applies immediately. On any other\nsubscription status, an increase (including a brand-new attach) instead creates a\nday-prorated invoice and returns the addon record with pending_quantity/\npending_invoice_id set — the live quantity only rises once that invoice is\nconfirmed paid. A decrease still schedules for the next renewal. While a\ncancellation is scheduled, a decrease is refused with 422\nCANCELLATION_SCHEDULED on every status, trialing included. An increase is refused\nwith 422 PERIOD_INVOICE_PENDING while the first invoice is unpaid, or on an ended\nsubscription while its Resume invoice is pending; in grace with 422\nGRACE_PAYMENT_REQUIRED. Any change is refused with 422 PAYMENT_PROCESSING while a\npayment of a pending invoice is processing, or on an ended subscription while the\npayment of the renewal its end closed still is.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2550,7 +2550,7 @@ const docTemplate = `{
                         }
                     },
                     "422": {
-                        "description": "a cancellation is scheduled (CANCELLATION_SCHEDULED)",
+                        "description": "a cancellation is scheduled (CANCELLATION_SCHEDULED), or a payment is processing (PAYMENT_PROCESSING)",
                         "schema": {
                             "$ref": "#/definitions/Payload"
                         }
@@ -2621,7 +2621,7 @@ const docTemplate = `{
                         }
                     },
                     "422": {
-                        "description": "nothing scheduled to undo",
+                        "description": "nothing scheduled to undo; a payment is processing (PAYMENT_PROCESSING)",
                         "schema": {
                             "$ref": "#/definitions/Payload"
                         }
@@ -2636,7 +2636,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Owner only.",
+                "description": "Owner only. Schedules the cancellation for the end of the paid period (or trial). In grace that period\nhas already ended: the response still shows status grace with scheduled_cancel_at set, and the\ncancellation applies within moments, ending access.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2697,7 +2697,7 @@ const docTemplate = `{
                         }
                     },
                     "422": {
-                        "description": "validation failed",
+                        "description": "validation failed; a payment is processing (PAYMENT_PROCESSING)",
                         "schema": {
                             "$ref": "#/definitions/Payload"
                         }
@@ -2949,7 +2949,7 @@ const docTemplate = `{
                         }
                     },
                     "422": {
-                        "description": "validation failed",
+                        "description": "validation failed; a payment is processing (PAYMENT_PROCESSING)",
                         "schema": {
                             "$ref": "#/definitions/Payload"
                         }
@@ -3013,7 +3013,7 @@ const docTemplate = `{
                         }
                     },
                     "422": {
-                        "description": "nothing scheduled to undo",
+                        "description": "nothing scheduled to undo; a payment is processing (PAYMENT_PROCESSING)",
                         "schema": {
                             "$ref": "#/definitions/Payload"
                         }
@@ -3089,7 +3089,7 @@ const docTemplate = `{
                         }
                     },
                     "422": {
-                        "description": "validation failed",
+                        "description": "validation failed; in grace (GRACE_PAYMENT_REQUIRED); a payment is processing (PAYMENT_PROCESSING)",
                         "schema": {
                             "$ref": "#/definitions/Payload"
                         }
@@ -3322,6 +3322,12 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/Payload"
                         }
+                    },
+                    "409": {
+                        "description": "a payment of one of the subscription's invoices is processing, or of the renewal an ended subscription's end closed (PAYMENT_PROCESSING)",
+                        "schema": {
+                            "$ref": "#/definitions/Payload"
+                        }
                     }
                 }
             }
@@ -3391,6 +3397,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
+                "description": "The subscription's open checkouts (status pending, not yet expired) and the payments still on\ntheir way (status processing: a checkout completed with a method that settles later, for 14 days\nafter the checkout was created), whatever the status of the invoice a processing one is for.",
                 "produces": [
                     "application/json"
                 ],
@@ -3560,7 +3567,7 @@ const docTemplate = `{
                         }
                     },
                     "422": {
-                        "description": "validation failed",
+                        "description": "validation failed; a lower plan (PLAN_CHANGE_IS_DOWNGRADE); in grace a higher plan or another cycle (GRACE_PAYMENT_REQUIRED); a payment is processing (PAYMENT_PROCESSING)",
                         "schema": {
                             "$ref": "#/definitions/Payload"
                         }
@@ -3743,7 +3750,7 @@ const docTemplate = `{
                         }
                     },
                     "422": {
-                        "description": "not cancelled or expired (SUBSCRIPTION_NOT_RESUMABLE), the plan has no price (PLAN_NOT_SELF_SERVICE), or the plan is retired (UNKNOWN_PLAN)",
+                        "description": "not cancelled or expired (SUBSCRIPTION_NOT_RESUMABLE), the plan has no price (PLAN_NOT_SELF_SERVICE), the plan is retired (UNKNOWN_PLAN), or the payment of the renewal its end closed is still processing (PAYMENT_PROCESSING)",
                         "schema": {
                             "$ref": "#/definitions/Payload"
                         }
@@ -7463,6 +7470,10 @@ const docTemplate = `{
                 "cycle": {
                     "type": "string"
                 },
+                "grace_until": {
+                    "description": "GraceUntil is when grace ends while the status is grace, unless a\nprocessing payment of the renewal or an extension holds it longer (at most\n14 days after period_end). Once grace has ended without a payment it is\nthe moment it did, kept until a Resume is shortened by the days used.",
+                    "type": "string"
+                },
                 "id": {
                     "type": "string"
                 },
@@ -7518,6 +7529,10 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "cycle": {
+                    "type": "string"
+                },
+                "grace_until": {
+                    "description": "GraceUntil is when grace ends while the status is grace, unless a\nprocessing payment of the renewal or an extension holds it longer (at most\n14 days after period_end). Once grace has ended without a payment it is\nthe moment it did, kept until a Resume is shortened by the days used.",
                     "type": "string"
                 },
                 "id": {

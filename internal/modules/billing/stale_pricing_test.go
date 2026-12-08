@@ -1945,7 +1945,8 @@ func TestIntegration_FailedInvoice_ReleasesTheCoupon(t *testing.T) {
 	redeem(t, pool, user, orgID, code)
 	renewal := issueRenewal(t, pool, subID, orgID)
 	seedLinkWithStatus(t, pool, renewal, "cs_c567", "pending")
-	if _, err := pool.Exec(t.Context(), `UPDATE billing.subscriptions SET period_end = now() - interval '1 minute' WHERE id = $1`, subID); err != nil {
+	// Ended longer ago than the grace period lasts, so the check ends it.
+	if _, err := pool.Exec(t.Context(), `UPDATE billing.subscriptions SET period_end = now() - interval '8 days' WHERE id = $1`, subID); err != nil {
 		t.Fatalf("end the period: %v", err)
 	}
 	mod := billing.NewModuleForTest(pool, stubRefReader{})

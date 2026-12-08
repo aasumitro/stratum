@@ -41,6 +41,8 @@ func GetTrialsEndingSoon(ctx context.Context, pool *pgxpool.Pool) ([]WatchlistIt
 	return scanWatchlistRows(rows, "query.GetTrialsEndingSoon")
 }
 
+// GetPastDue lists subscriptions whose renewal is overdue: past_due after a failed
+// payment, or in grace after a period that ended unpaid.
 func GetPastDue(ctx context.Context, pool *pgxpool.Pool) ([]WatchlistItem, error) {
 	rows, err := pool.Query(ctx, `
 		SELECT t.id::text, t.name, t.slug,
@@ -50,7 +52,7 @@ func GetPastDue(ctx context.Context, pool *pgxpool.Pool) ([]WatchlistItem, error
 		FROM billing.subscriptions s
 		JOIN organization.organizations t ON t.id::text = s.subject_id
 		LEFT JOIN billing.plans p ON p.id = s.plan
-		WHERE s.status = 'past_due'
+		WHERE s.status IN ('past_due', 'grace')
 		ORDER BY s.period_end ASC
 		LIMIT 100
 	`)

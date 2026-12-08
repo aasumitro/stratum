@@ -59,6 +59,7 @@ billing.events|notification.subscription-activated|[billing.subscription.activat
 billing.events|notification.subscription-cancelled|[billing.subscription.cancelled]|5|2s|1m0s|notification.events.dlx|notification.subscription-cancelled|notification.events.dlx|notification.events.dlq|10
 billing.events|notification.subscription-expired|[billing.subscription.expired]|5|2s|1m0s|notification.events.dlx|notification.subscription-expired|notification.events.dlx|notification.events.dlq|10
 billing.events|notification.subscription-expiring-soon|[billing.subscription.expiring-soon]|5|2s|1m0s|notification.events.dlx|notification.subscription-expiring-soon|notification.events.dlx|notification.events.dlq|10
+billing.events|notification.subscription-grace-started|[billing.subscription.grace-started]|5|2s|1m0s|notification.events.dlx|notification.subscription-grace-started|notification.events.dlx|notification.events.dlq|10
 billing.events|notification.subscription-resumed|[billing.subscription.resumed]|5|2s|1m0s|notification.events.dlx|notification.subscription-resumed|notification.events.dlx|notification.events.dlq|10
 billing.events|notification.trial-started|[billing.subscription.trial-started]|5|2s|1m0s|notification.events.dlx|notification.trial-started|notification.events.dlx|notification.events.dlq|10
 billing.events|notification.usage-limit-warning|[billing.usage.limit-warning]|5|2s|1m0s|notification.events.dlx|notification.usage-limit-warning|notification.events.dlx|notification.events.dlq|10
@@ -69,7 +70,7 @@ billing.events|organization.webhook-billing|[billing.invoice.created billing.inv
 organization.events|organization.webhook-organization|[organization.created organization.member.invited]|3|5s|1m0s|organization.events.dlx|organization.webhook-organization|organization.events.dlx|organization.events.dlq|10
 organization.events|organization.webhook-retry|[organization.webhook.retry-requested]|3|5s|1m0s|organization.events.dlx|organization.webhook-retry|organization.events.dlx|organization.events.dlq|1`
 
-const goldenConsumerCount = 46
+const goldenConsumerCount = 47
 
 // consumerTopologyLines renders consumers to the same pipe-delimited format
 // goldenConsumerTopology was captured in, sorted by queue name (the golden

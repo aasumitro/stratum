@@ -113,3 +113,25 @@ func TestRenderSummary(t *testing.T) {
 		t.Errorf("the summary comment must not reach the email: subject %q, err %v", subject, err)
 	}
 }
+
+// The grace email names the date access ends, and its copy follows whether a
+// payment is already on its way, in each language.
+func TestRenderTemplate_SubscriptionGrace(t *testing.T) {
+	for _, lang := range []string{"en", "id"} {
+		for _, processing := range []bool{false, true} {
+			subject, html, err := mailer.RenderTemplate("subscription_grace", lang, mailer.TemplateData{
+				OrganizationName: "Acme", PlanName: "Growth", DueDate: "Dec 4, 2026", PaymentProcessing: processing,
+			})
+			if err != nil {
+				t.Fatalf("%s processing=%v: %v", lang, processing, err)
+			}
+			if !strings.Contains(html, "Dec 4, 2026") || !strings.Contains(html, "Acme") {
+				t.Errorf("%s processing=%v: body misses the date or the organization", lang, processing)
+			}
+			other, _, _ := mailer.RenderTemplate("subscription_grace", lang, mailer.TemplateData{PaymentProcessing: !processing})
+			if subject == other {
+				t.Errorf("%s: the processing and unpaid subjects are the same: %q", lang, subject)
+			}
+		}
+	}
+}

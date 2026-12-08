@@ -9,7 +9,7 @@ type SubscriptionInfo struct {
 	SubjectType string // "organization" | "user"
 	SubjectID   string
 	Plan        string // "solo" | "growth" | "custom"
-	Status      string // "active" | "trialing" | "cancelled" | "past_due" | "expired"
+	Status      string // "active" | "trialing" | "cancelled" | "past_due" | "expired" | "grace"
 	Cycle       string // "monthly" | "yearly"
 	Currency    string // "USD" | "IDR"
 }

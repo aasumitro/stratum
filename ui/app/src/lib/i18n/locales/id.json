@@ -35,6 +35,7 @@
       "trialing": "masa uji coba",
       "cancelled": "dibatalkan",
       "past_due": "jatuh tempo",
+      "grace": "masa tenggang",
       "expired": "kedaluwarsa",
       "pending": "tertunda",
       "paid": "dibayar",
@@ -210,6 +211,8 @@
       "COUPON_REDEEM_FAILED": "Gagal menukarkan kupon.",
       "CANCELLATION_SCHEDULED": "Langganan dijadwalkan untuk dibatalkan — batalkan penjadwalan itu terlebih dahulu.",
       "AMENDMENT_ALREADY_PAID": "Perubahan terjadwal sudah dibayar dan berlaku di akhir periode ini. Ubah setelah itu.",
+      "PAYMENT_PROCESSING": "Pembayaran masih diproses. Coba lagi setelah pembayaran selesai.",
+      "GRACE_PAYMENT_REQUIRED": "Bayar perpanjangan yang tertunggak terlebih dahulu. Perubahan ini tersedia lagi setelah dibayar.",
       "PLAN_NOT_SELF_SERVICE": "Paket ini tidak dapat dipilih di sini. Hubungi kami untuk mengaturnya.",
       "PLAN_CHANGE_IS_DOWNGRADE": "Paket yang lebih rendah melalui alur downgrade.",
       "PERIOD_INVOICE_PENDING": "Bayar faktur yang tertunda sebelum menambah langganan ini.",
@@ -374,6 +377,14 @@
       "subscription_expired": {
         "title": "Langganan berakhir",
         "body": "Langganan Anda telah berakhir dan organisasi Anda telah ditangguhkan. Lanjutkan langganan dari Billing untuk memulihkan akses."
+      },
+      "subscription_grace": {
+        "title": "Perpanjangan tertunggak",
+        "body": "Perpanjangan Anda belum dibayar. Akses tetap berjalan sampai {{access_until}}; bayar dari Billing agar organisasi tetap aktif."
+      },
+      "subscription_grace_processing": {
+        "title": "Pembayaran diproses",
+        "body": "Pembayaran Anda masih diproses. Akses tetap berjalan selama pembayaran diproses, paling lambat sampai {{access_until}}."
       },
       "subscription_resumed": {
         "title": "Langganan diaktifkan kembali",
@@ -1135,6 +1146,7 @@
     "activationUnpaidBanner": "Faktur pertama organisasi ini belum dibayar, jadi perubahan dijeda sampai pemilik membayarnya.",
     "suspendedOwnerBillingBanner": "Faktur belum dibayar — bayar untuk mengaktifkan kembali secara instan.",
     "suspendedOwnerExpiredBanner": "Langganan berakhir — lanjutkan untuk mengaktifkan kembali.",
+    "suspendedOwnerPaymentProcessingBanner": "Langganan berakhir — pembayaran Anda sedang diproses, dan akses kembali segera setelah diterima.",
     "suspendedOwnerSelfBanner": "Anda menjeda organisasi ini — aktifkan kembali untuk memulihkan akses.",
     "suspendedOwnerSupportBanner": "Ditangguhkan oleh tim dukungan: {{reason}}. Hubungi dukungan untuk mencabutnya.",
     "mfaGate": {
@@ -1337,7 +1349,10 @@
       "successNewInvoiceIssued": "Faktur Anda yang belum dibayar sebelumnya telah dibatalkan. Faktur baru sebesar {{amount}} telah diterbitkan untuk perubahan ini — bayar di Billing agar organisasi Anda tetap dalam status baik.",
       "scheduledSuccessTitle": "Penurunan paket dijadwalkan",
       "scheduledSuccessDescription": "Paket Anda akan berubah menjadi {{plan}} saat perpanjangan pada {{date}}.",
-      "scheduledBadge": "Dijadwalkan: {{plan}} saat perpanjangan pada {{date}}"
+      "scheduledBadge": "Dijadwalkan: {{plan}} saat perpanjangan pada {{date}}",
+      "graceReviewNote": "Ini berlaku setelah perpanjangan yang tertunggak dibayar — tagihan perpanjangan diterbitkan ulang dengan harga lebih rendah sekarang, dan Anda bisa membatalkannya sampai saat itu.",
+      "graceSuccessDescription": "Paket Anda akan berubah ke {{plan}} setelah perpanjangan yang tertunggak dibayar.",
+      "scheduledGraceBadge": "Dijadwalkan: {{plan}} setelah perpanjangan dibayar"
     },
     "cancel": {
       "reasonTitle": "Mengapa Anda membatalkan?",
@@ -1375,7 +1390,12 @@
         "yearly": "Bayar tahunan: {{price}}, bukan {{instead}} (hemat {{saving}}).",
         "yearlyAction": "Pindah ke tahunan",
         "contact": "Beri tahu kami kebutuhan Anda"
-      }
+      },
+      "accessEndsNow": "Sekarang",
+      "graceReviewNow": "Periode berbayar sudah berakhir, jadi pembatalan mengakhiri akses sekarang.",
+      "graceSuccessDescription": "Periode berbayar sudah berakhir, jadi akses berakhir sekarang dan langganan tidak diperpanjang.",
+      "graceSuccessTitle": "Langganan dibatalkan",
+      "graceReviewAfter": "Setelah dibatalkan, Anda kehilangan akses ke fitur berbayar organisasi ini. Sebelum pergi, Anda mungkin ingin mengekspor data Anda."
     },
     "upgrade": {
       "changesTitle": "Apa yang berubah",
@@ -1422,7 +1442,8 @@
       "discountLabel": "Diskon",
       "totalLabel": "Total",
       "voidsPendingInvoiceTitle": "Anda memiliki faktur yang belum dibayar.",
-      "voidsPendingInvoiceExplainer": "Mengonfirmasi perubahan ini akan membatalkan faktur tersebut dan menerbitkan faktur baru sejumlah di atas, jatuh tempo segera."
+      "voidsPendingInvoiceExplainer": "Mengonfirmasi perubahan ini akan membatalkan faktur tersebut dan menerbitkan faktur baru sejumlah di atas, jatuh tempo segera.",
+      "graceLocked": "Perpanjangan Anda tertunggak. Bayar terlebih dahulu untuk pindah ke paket lebih tinggi atau siklus lain; paket lebih rendah tetap bisa dipilih sekarang."
     },
     "invoices": {
       "title": "Tagihan",
@@ -1451,7 +1472,9 @@
       "previewPdf": "Pratinjau PDF",
       "previewFailed": "Gagal memuat pratinjau PDF",
       "numberCol": "Nomor",
-      "awaitingPayment": "Menunggu pembayaran ↻"
+      "awaitingPayment": "Menunggu pembayaran ↻",
+      "paymentProcessing": "Pembayaran diproses",
+      "waitingForPayment": "Menunggu pembayaran yang sedang diproses"
     },
     "usage": {
       "title": "Penggunaan",
@@ -1482,6 +1505,7 @@
       "summaryResume": "{{name}} melanjutkan paket · {{timeAgo}}",
       "summaryExpire": "{{name}} membiarkan paket kedaluwarsa · {{timeAgo}}",
       "summaryExtend": "{{name}} memperpanjang paket · {{timeAgo}}",
+      "summaryGrace": "Masa tenggang dimulai · {{timeAgo}}",
       "summaryCycleChange": "{{name}} mengganti siklus tagihan: {{fromCycle}} → {{toCycle}} · {{timeAgo}}",
       "summaryAddonChange": "{{name}} mengubah {{addonName}}: {{fromQuantity}} → {{toQuantity}} · {{timeAgo}}",
       "viewFull": "Lihat riwayat lengkap",
@@ -1493,6 +1517,7 @@
       "logResume": "Melanjutkan paket",
       "logExpire": "Paket kedaluwarsa",
       "logExtend": "Memperpanjang paket",
+      "logGrace": "Masa tenggang dimulai",
       "logAddonChange": "{{addonName}}: {{fromQuantity}} → {{toQuantity}}",
       "loadMore": "Muat acara lainnya",
       "phase": {
@@ -1560,7 +1585,10 @@
       "manage": "Kelola add-on",
       "scheduledQuantityBadge": "→ {{quantity}} saat perpanjangan pada {{date}}",
       "scheduledRemovalBadge": "Dijadwalkan untuk dihapus saat perpanjangan pada {{date}}",
-      "pendingQuantityBadge": "→ {{quantity}} menunggu pembayaran"
+      "pendingQuantityBadge": "→ {{quantity}} menunggu pembayaran",
+      "graceLocked": "Perpanjangan Anda tertunggak. Add-on bisa ditambahkan atau dinaikkan lagi setelah dibayar.",
+      "scheduledQuantityGraceBadge": "→ {{quantity}} setelah perpanjangan dibayar",
+      "scheduledRemovalGraceBadge": "Dihapus setelah perpanjangan dibayar"
     },
     "coupons": {
       "title": "Kode diskon",
@@ -1594,10 +1622,14 @@
       "expired": "Akses dijeda. Bayar faktur terbuka untuk mengaktifkan kembali secara instan.",
       "expiredResume": "Akses dijeda. Lanjutkan langganan untuk mendapatkan tautan pembayaran.",
       "pastDue": "Pembayaran jatuh tempo — layanan tetap berjalan.",
+      "grace": "Perpanjangan belum dibayar — akses tetap berjalan sampai {{date}}.",
+      "graceProcessing": "Pembayaran diproses — akses tetap berjalan selama pembayaran diproses.",
       "overdue": "Pembayaran terlambat {{days}} hari.",
       "finalNotice": "Pemberitahuan terakhir — akan segera berakhir, akses akan dijeda.",
       "trialEndingSoon": "Uji coba berakhir dalam {{days}} hari.",
-      "payAction": "Bayar →"
+      "payAction": "Bayar →",
+      "expiredProcessing": "Pembayaran diproses — akses kembali segera setelah diterima.",
+      "pastDueProcessing": "Pembayaran diproses — layanan tetap berjalan selama pembayaran diproses."
     },
     "pay": {
       "title": "Bayar faktur",

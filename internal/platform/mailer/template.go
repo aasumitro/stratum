@@ -47,6 +47,9 @@ type TemplateData struct {
 	Role             string
 	IsTrial          bool
 	FromTrial        bool
+	// PaymentProcessing is set when a payment is on its way and has not
+	// settled yet (subscription_grace).
+	PaymentProcessing bool
 	// UsageDetail is a pre-formatted "current / limit" string for
 	// usage_limit_warning (e.g. "92 / 100 members") — kept as one generic
 	// field rather than separate numeric fields since no other template

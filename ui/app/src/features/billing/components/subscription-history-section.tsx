@@ -95,6 +95,9 @@ export function SubscriptionHistorySection({ organizationId, isOwner }: Props) {
         timeAgo: timeAgoLabel,
       })
       break
+    case "grace":
+      summary = t("billing.history.summaryGrace", { timeAgo: timeAgoLabel })
+      break
     case "addon_change": {
       const meta = parseAddonChangeMetadata(latest.metadata)
       if (meta) {

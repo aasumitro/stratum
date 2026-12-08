@@ -13,7 +13,7 @@
 // which reads `organizationId` through TanStack Router's useParams — same
 // reason addons-section.test.ts needs a real router context, not just
 // QueryClientProvider.
-import { createElement } from "react"
+import { createElement, useState } from "react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import {
   createMemoryHistory,
@@ -22,7 +22,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router"
-import { cleanup, render, screen, waitFor } from "@testing-library/react"
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import "@/lib/i18n"
 
@@ -50,7 +50,7 @@ vi.mock("./downgrade-wizard", async () => {
 import { api } from "@/lib/api/axios"
 import { queryKeys } from "@/lib/api/keys"
 import { SubscriptionCancelDialog } from "./subscription-cancel-dialog"
-import type { Invoice } from "@/types/billing"
+import type { Invoice, SubscriptionStatus } from "@/types/billing"
 import type { Plan } from "@/types/reference"
 
 const organizationId = "org-1"
@@ -200,6 +200,46 @@ function renderDialog(offersAllowed = true) {
   )
 }
 
+// Renders the dialog for a subscription in grace, whose status the test can
+// change while the dialog stays open, as the page's refetch would.
+function renderGraceDialog() {
+  const setStatus: { current?: (s: SubscriptionStatus) => void } = {}
+  function GraceDialog() {
+    const [status, set] = useState<SubscriptionStatus>("grace")
+    setStatus.current = set
+    return createElement(SubscriptionCancelDialog, {
+      organizationId,
+      plan: "growth",
+      cycle: "monthly",
+      currency: "USD",
+      periodEnd: "2026-09-01T00:00:00Z",
+      canCancel: true,
+      subscriptionStatus: status,
+      offersAllowed: false,
+    })
+  }
+  const rootRoute = createRootRoute()
+  const route = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/org/$organizationId",
+    component: GraceDialog,
+  })
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([route]),
+    history: createMemoryHistory({
+      initialEntries: [`/org/${organizationId}`],
+    }),
+  })
+  render(
+    createElement(
+      QueryClientProvider,
+      { client: queryClient },
+      createElement(RouterProvider, { router })
+    )
+  )
+  return setStatus
+}
+
 async function goThroughToConfirm() {
   ;(await screen.findByRole("button", { name: "Cancel subscription" })).click()
   ;(await screen.findByRole("radio", { name: "No longer need it" })).click()
@@ -324,6 +364,27 @@ describe("SubscriptionCancelDialog", () => {
     await waitFor(() =>
       expect(screen.queryByText("Cancellation scheduled")).toBeNull()
     )
+  })
+
+  it("says a cancellation in grace ends access now, and keeps saying so once the subscription reads cancelled", async () => {
+    setupApi()
+    vi.mocked(api.post).mockResolvedValue(
+      httpResponse({ id: "sub-1", status: "grace" })
+    )
+    const setStatus = renderGraceDialog()
+
+    await goThroughToConfirm()
+    await screen.findByText("Subscription cancelled")
+    expect(
+      screen.queryByRole("button", { name: "Undo cancellation" })
+    ).toBeNull()
+
+    act(() => setStatus.current?.("cancelled"))
+    screen.getByText("Subscription cancelled")
+    expect(screen.queryByText("Cancellation scheduled")).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: "Undo cancellation" })
+    ).toBeNull()
   })
 
   it.each([

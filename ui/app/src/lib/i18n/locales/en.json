@@ -35,6 +35,7 @@
       "trialing": "trialing",
       "cancelled": "cancelled",
       "past_due": "past due",
+      "grace": "grace period",
       "expired": "expired",
       "pending": "pending",
       "paid": "paid",
@@ -210,6 +211,8 @@
       "COUPON_REDEEM_FAILED": "Failed to redeem the coupon.",
       "CANCELLATION_SCHEDULED": "Subscription is scheduled to cancel — undo that first.",
       "AMENDMENT_ALREADY_PAID": "A scheduled change is already paid for and takes effect at the end of this period. Change it after that.",
+      "PAYMENT_PROCESSING": "A payment is still processing. Try again once it settles.",
+      "GRACE_PAYMENT_REQUIRED": "Pay the overdue renewal first. This change is available again once it is paid.",
       "PLAN_NOT_SELF_SERVICE": "This plan isn't available to pick here. Contact us to arrange it.",
       "PLAN_CHANGE_IS_DOWNGRADE": "A lower plan goes through the downgrade flow.",
       "PERIOD_INVOICE_PENDING": "Pay the pending invoice before adding to this subscription.",
@@ -374,6 +377,14 @@
       "subscription_expired": {
         "title": "Subscription expired",
         "body": "Your subscription has expired and your organization has been suspended. Resume it from Billing to restore access."
+      },
+      "subscription_grace": {
+        "title": "Renewal overdue",
+        "body": "Your renewal is unpaid. Access continues until {{access_until}}; pay it from Billing to keep your organization active."
+      },
+      "subscription_grace_processing": {
+        "title": "Payment processing",
+        "body": "Your payment is still being processed. Access continues while it settles, until {{access_until}} at the latest."
       },
       "subscription_resumed": {
         "title": "Subscription reactivated",
@@ -1135,6 +1146,7 @@
     "activationUnpaidBanner": "This organization's first invoice is unpaid, so changes are paused until the owner pays it.",
     "suspendedOwnerBillingBanner": "Unpaid invoice — pay to reactivate instantly.",
     "suspendedOwnerExpiredBanner": "Subscription ended — resume it to reactivate.",
+    "suspendedOwnerPaymentProcessingBanner": "Subscription ended — your payment is on its way, and access returns as soon as it arrives.",
     "suspendedOwnerSelfBanner": "You paused this organization — unsuspend it to restore access.",
     "suspendedOwnerSupportBanner": "Suspended by support: {{reason}}. Contact support to lift it.",
     "mfaGate": {
@@ -1337,7 +1349,10 @@
       "successNewInvoiceIssued": "Your previous unpaid invoice was voided. A new invoice for {{amount}} has been issued for this change — pay it in Billing to keep your organization in good standing.",
       "scheduledSuccessTitle": "Downgrade scheduled",
       "scheduledSuccessDescription": "Your plan will change to {{plan}} at renewal on {{date}}.",
-      "scheduledBadge": "Scheduled: {{plan}} at renewal on {{date}}"
+      "scheduledBadge": "Scheduled: {{plan}} at renewal on {{date}}",
+      "graceReviewNote": "This takes effect once the overdue renewal is paid — the renewal is reissued at the lower price now, and you can undo it until then.",
+      "graceSuccessDescription": "Your plan will change to {{plan}} once the overdue renewal is paid.",
+      "scheduledGraceBadge": "Scheduled: {{plan}} once the renewal is paid"
     },
     "cancel": {
       "reasonTitle": "Why are you cancelling?",
@@ -1375,7 +1390,12 @@
         "yearly": "Pay yearly: {{price}} instead of {{instead}} (save {{saving}}).",
         "yearlyAction": "Switch to yearly",
         "contact": "Tell us what you need"
-      }
+      },
+      "accessEndsNow": "Now",
+      "graceReviewNow": "The paid period has already ended, so cancelling ends access now.",
+      "graceSuccessDescription": "The paid period had already ended, so access ends now and the subscription will not renew.",
+      "graceSuccessTitle": "Subscription cancelled",
+      "graceReviewAfter": "Once you cancel, you lose access to this organization's paid features. Before you go, you may want to export your data."
     },
     "upgrade": {
       "changesTitle": "What changes",
@@ -1422,7 +1442,8 @@
       "discountLabel": "Discount",
       "totalLabel": "Total",
       "voidsPendingInvoiceTitle": "You have an unpaid invoice.",
-      "voidsPendingInvoiceExplainer": "Confirming this change voids it and issues a new invoice for the amount above, due immediately."
+      "voidsPendingInvoiceExplainer": "Confirming this change voids it and issues a new invoice for the amount above, due immediately.",
+      "graceLocked": "Your renewal is overdue. Pay it first to move to a higher plan or another billing cycle; a lower plan still works now."
     },
     "invoices": {
       "title": "Invoices",
@@ -1451,7 +1472,9 @@
       "previewPdf": "Preview PDF",
       "previewFailed": "Failed to preview PDF",
       "numberCol": "Number",
-      "awaitingPayment": "Awaiting payment ↻"
+      "awaitingPayment": "Awaiting payment ↻",
+      "paymentProcessing": "Payment processing",
+      "waitingForPayment": "Waiting for the payment in progress"
     },
     "usage": {
       "title": "Usage",
@@ -1482,6 +1505,7 @@
       "summaryResume": "{{name}} resumed the plan · {{timeAgo}}",
       "summaryExpire": "{{name}} let the plan expire · {{timeAgo}}",
       "summaryExtend": "{{name}} extended the plan · {{timeAgo}}",
+      "summaryGrace": "Grace period started · {{timeAgo}}",
       "summaryCycleChange": "{{name}} switched billing cycle: {{fromCycle}} → {{toCycle}} · {{timeAgo}}",
       "summaryAddonChange": "{{name}} changed {{addonName}}: {{fromQuantity}} → {{toQuantity}} · {{timeAgo}}",
       "viewFull": "View full history",
@@ -1493,6 +1517,7 @@
       "logResume": "Resumed the plan",
       "logExpire": "Plan expired",
       "logExtend": "Extended the plan",
+      "logGrace": "Grace period started",
       "logAddonChange": "{{addonName}}: {{fromQuantity}} → {{toQuantity}}",
       "loadMore": "Load more events",
       "phase": {
@@ -1560,7 +1585,10 @@
       "manage": "Manage add-ons",
       "scheduledQuantityBadge": "→ {{quantity}} at renewal on {{date}}",
       "scheduledRemovalBadge": "Scheduled for removal at renewal on {{date}}",
-      "pendingQuantityBadge": "→ {{quantity}} pending payment"
+      "pendingQuantityBadge": "→ {{quantity}} pending payment",
+      "graceLocked": "Your renewal is overdue. Add-ons can be added or increased again once it is paid.",
+      "scheduledQuantityGraceBadge": "→ {{quantity}} once the renewal is paid",
+      "scheduledRemovalGraceBadge": "Removed once the renewal is paid"
     },
     "coupons": {
       "title": "Discount code",
@@ -1594,10 +1622,14 @@
       "expired": "Access paused. Pay the open invoice to reactivate instantly.",
       "expiredResume": "Access paused. Resume the subscription to get a payment link.",
       "pastDue": "Payment due — service continues.",
+      "grace": "Renewal unpaid — access continues until {{date}}.",
+      "graceProcessing": "Payment processing — access continues while it settles.",
       "overdue": "Payment {{days}} days overdue.",
       "finalNotice": "Final notice — expires soon, access will pause.",
       "trialEndingSoon": "Trial ends in {{days}} days.",
-      "payAction": "Pay →"
+      "payAction": "Pay →",
+      "expiredProcessing": "Payment processing — access returns as soon as it arrives.",
+      "pastDueProcessing": "Payment processing — service continues while it settles."
     },
     "pay": {
       "title": "Pay invoice",

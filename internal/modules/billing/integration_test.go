@@ -2091,7 +2091,9 @@ func TestIntegration_ExpireIfDue_PastDue_ExpiresAndFailsInvoices(t *testing.T) {
 	}
 
 	subID := getSubscriptionID(pool, orgID)
-	past := time.Now().Add(-time.Hour).Truncate(time.Second)
+	// Ended longer ago than the grace period lasts: the check finds those days
+	// already had and ends the subscription directly.
+	past := time.Now().AddDate(0, 0, -8).Truncate(time.Second)
 	if _, err := pool.Exec(t.Context(),
 		`UPDATE billing.subscriptions SET status = 'past_due', period_end = $1, trial_end = NULL WHERE id = $2`,
 		past, subID); err != nil {
@@ -2160,7 +2162,9 @@ func TestIntegration_ExpireIfDue_Active_FailsInvoices_NoInvoiceFailedEvent(t *te
 	}
 
 	subID := getSubscriptionID(pool, orgID)
-	past := time.Now().Add(-time.Hour).Truncate(time.Second)
+	// Ended longer ago than the grace period lasts: the check finds those days
+	// already had and ends the subscription directly.
+	past := time.Now().AddDate(0, 0, -8).Truncate(time.Second)
 	if _, err := pool.Exec(t.Context(),
 		`UPDATE billing.subscriptions SET status = 'active', period_end = $1, trial_end = NULL WHERE id = $2`,
 		past, subID); err != nil {
@@ -2278,10 +2282,12 @@ func TestIntegration_StripeWebhook_AsyncPaymentSucceeded_MarksInvoicePaid(t *tes
 	}
 }
 
-// TestIntegration_StripeWebhook_AsyncPaymentFailed_FailsLink: the failure
-// counterpart — checkout.session.async_payment_failed marks the payment
-// link failed like an expired checkout does.
-func TestIntegration_StripeWebhook_AsyncPaymentFailed_FailsLink(t *testing.T) {
+// TestIntegration_StripeWebhook_AsyncPaymentFailed_ClosesLink: the failure
+// counterpart — checkout.session.async_payment_failed applies the failure and
+// closes its checkout for good (the link is expired, so a redelivered report
+// for it cannot make it payable again), while the invoice stays payable on a
+// new link.
+func TestIntegration_StripeWebhook_AsyncPaymentFailed_ClosesLink(t *testing.T) {
 	pool := testPoolBilling(t)
 	const (
 		user  = "integ_billing_wh_stripe_async_fail_user"
@@ -2309,8 +2315,8 @@ func TestIntegration_StripeWebhook_AsyncPaymentFailed_FailsLink(t *testing.T) {
 	var linkStatus, invStatus string
 	pool.QueryRow(t.Context(), `SELECT status FROM billing.payment_links WHERE id = $1`, linkID).Scan(&linkStatus)
 	pool.QueryRow(t.Context(), `SELECT status FROM billing.invoices WHERE id = $1`, invID).Scan(&invStatus)
-	if linkStatus != "failed" || invStatus != "pending" {
-		t.Errorf("want link failed and invoice still pending (payable on a new link), got link=%q invoice=%q", linkStatus, invStatus)
+	if linkStatus != "expired" || invStatus != "pending" {
+		t.Errorf("want link closed and invoice still pending (payable on a new link), got link=%q invoice=%q", linkStatus, invStatus)
 	}
 }
 
@@ -4831,10 +4837,11 @@ func TestIntegration_Webhook_ConcurrentFailedDeliveries_AppliesOnce(t *testing.T
 		t.Errorf("want exactly 1 payment-remind and 1 payment-final delayed outbox row, got remind=%d final=%d", remindCount, finalCount)
 	}
 
+	// The checkout's own failure closes it.
 	var linkStatus string
 	pool.QueryRow(t.Context(), `SELECT status FROM billing.payment_links WHERE invoice_id = $1`, invID).Scan(&linkStatus)
-	if linkStatus != "failed" {
-		t.Errorf("payment_link: want status=failed, got %q", linkStatus)
+	if linkStatus != "expired" {
+		t.Errorf("payment_link: want status=expired, got %q", linkStatus)
 	}
 }
 

@@ -7,8 +7,10 @@ import { usePermissions } from "@/hooks/use-permissions"
 import {
   useBillingSubscription,
   useInvoices,
+  usePaymentLinks,
   useResumeSubscription,
 } from "@/features/billing/hooks"
+import { processingInvoiceIds } from "@/features/billing/utils"
 import { PendingChangesBar } from "@/features/billing/components/pending-changes-bar"
 import { computeDunningBanners } from "@/features/billing/dunning-banners"
 
@@ -29,7 +31,10 @@ export function BillingLayout() {
   const { data: subData } = useBillingSubscription(organizationId)
   // Every role that can view Billing gets the same state banner, so the
   // invoices behind it load for every role (the API lets any member read them).
-  const { data: invoicesData } = useInvoices(organizationId)
+  const { data: invoicesData, isLoading: invoicesLoading } =
+    useInvoices(organizationId)
+  const { data: linksData, isLoading: linksLoading } =
+    usePaymentLinks(organizationId)
   const sub = subData?.data
   const { mutate: resume, isPending: resuming } =
     useResumeSubscription(organizationId)
@@ -38,14 +43,20 @@ export function BillingLayout() {
     return null
   }
 
+  // The banner depends on whether a payment is on its way, so it waits for the
+  // invoices and payment links rather than first showing an action that would
+  // be refused.
   const dunningBanners = computeDunningBanners(
-    sub ?? undefined,
+    invoicesLoading || linksLoading ? undefined : (sub ?? undefined),
     invoicesData?.data ?? [],
-    t
+    t,
+    processingInvoiceIds(linksData?.data ?? [])
   ).map((b) => ({
     ...b,
     action:
-      b.id === "dunning-past-due" || b.id === "dunning-expired" ? (
+      b.id === "dunning-past-due" ||
+      b.id === "dunning-expired" ||
+      b.id === "dunning-grace" ? (
         // Invoices live inline on this same page — a plain in-page
         // anchor to the Invoices card instead of a route Link, which
         // would just navigate to the page it's already rendered on.
@@ -75,12 +86,13 @@ export function BillingLayout() {
           button it explains the absence of would be — see
           SubscriptionCard's header — not repeated page-wide here. */}
       <Banner banners={dunningBanners} />
-      {/* expired/cancelled/past_due already have a dunning banner above
-          with the action that resolves them; a second bar would repeat the
-          same state. */}
+      {/* expired/cancelled/past_due/grace already have a dunning banner
+          above with the action that resolves them; a second bar would repeat
+          the same state. */}
       {sub?.status !== "expired" &&
         sub?.status !== "cancelled" &&
-        sub?.status !== "past_due" && (
+        sub?.status !== "past_due" &&
+        sub?.status !== "grace" && (
           <PendingChangesBar
             organizationId={organizationId}
             nextInvoiceDate={sub?.period_end ?? sub?.trial_end}

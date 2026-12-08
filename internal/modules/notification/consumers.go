@@ -377,6 +377,22 @@ func (m *Module) Consumers(mqConn *messaging.Connection, log *slog.Logger) []*me
 			PrefetchCount: 10,
 		}, m.Worker.Idempotent(m.Worker.HandleSubscriptionExpired), log),
 
+		// notification: renewal unpaid at period end, access continues in grace
+		messaging.NewConsumer(mqConn, messaging.ConsumerSpec{
+			Exchange: messaging.ExchangeSpec{Name: events.ExchangeBilling},
+			Queue: messaging.QueueSpec{
+				Name:                 "notification.subscription-grace-started",
+				BindingKeys:          []string{events.RoutingKeySubscriptionGraceStarted},
+				MaxDeliveries:        5,
+				RetryMinDelay:        2 * time.Second,
+				RetryMaxDelay:        60 * time.Second,
+				DeadLetterExchange:   exchangeNotificationDLX,
+				DeadLetterRoutingKey: "notification.subscription-grace-started",
+			},
+			DLX:           messaging.DLXSpec{ExchangeName: exchangeNotificationDLX, QueueName: exchangeNotificationDLQ},
+			PrefetchCount: 10,
+		}, m.Worker.Idempotent(m.Worker.HandleSubscriptionGraceStarted), log),
+
 		// notification: subscription resumed alert
 		messaging.NewConsumer(mqConn, messaging.ConsumerSpec{
 			Exchange: messaging.ExchangeSpec{Name: events.ExchangeBilling},

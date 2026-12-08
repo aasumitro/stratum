@@ -89,6 +89,8 @@ function logLine(
       return t("billing.history.logExpire")
     case "extend":
       return t("billing.history.logExtend")
+    case "grace":
+      return t("billing.history.logGrace")
     case "addon_change": {
       const meta = parseAddonChangeMetadata(h.metadata)
       if (!meta) return null

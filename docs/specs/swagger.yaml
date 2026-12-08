@@ -1024,6 +1024,13 @@ definitions:
         type: string
       cycle:
         type: string
+      grace_until:
+        description: |-
+          GraceUntil is when grace ends while the status is grace, unless a
+          processing payment of the renewal or an extension holds it longer (at most
+          14 days after period_end). Once grace has ended without a payment it is
+          the moment it did, kept until a Resume is shortened by the days used.
+        type: string
       id:
         type: string
       period_end:
@@ -1063,6 +1070,13 @@ definitions:
       currency:
         type: string
       cycle:
+        type: string
+      grace_until:
+        description: |-
+          GraceUntil is when grace ends while the status is grace, unless a
+          processing payment of the renewal or an extension holds it longer (at most
+          14 days after period_end). Once grace has ended without a payment it is
+          the moment it did, kept until a Resume is shortened by the days used.
         type: string
       id:
         type: string
@@ -2668,7 +2682,8 @@ paths:
             $ref: '#/definitions/Payload'
         "422":
           description: not trialing, a cancellation is scheduled (CANCELLATION_SCHEDULED),
-            or the plan has no price (PLAN_NOT_SELF_SERVICE)
+            the plan has no price (PLAN_NOT_SELF_SERVICE), or a payment is processing
+            (PAYMENT_PROCESSING)
           schema:
             $ref: '#/definitions/Payload'
       security:
@@ -2723,7 +2738,10 @@ paths:
         cancellation is scheduled, a decrease is refused with 422
         CANCELLATION_SCHEDULED on every status, trialing included. An increase is refused
         with 422 PERIOD_INVOICE_PENDING while the first invoice is unpaid, or on an ended
-        subscription while its Resume invoice is pending.
+        subscription while its Resume invoice is pending; in grace with 422
+        GRACE_PAYMENT_REQUIRED. Any change is refused with 422 PAYMENT_PROCESSING while a
+        payment of a pending invoice is processing, or on an ended subscription while the
+        payment of the renewal its end closed still is.
       parameters:
       - description: Organization ID
         in: path
@@ -2791,7 +2809,8 @@ paths:
           schema:
             $ref: '#/definitions/Payload'
         "422":
-          description: a cancellation is scheduled (CANCELLATION_SCHEDULED)
+          description: a cancellation is scheduled (CANCELLATION_SCHEDULED), or a
+            payment is processing (PAYMENT_PROCESSING)
           schema:
             $ref: '#/definitions/Payload'
       security:
@@ -2834,7 +2853,7 @@ paths:
           schema:
             $ref: '#/definitions/Payload'
         "422":
-          description: nothing scheduled to undo
+          description: nothing scheduled to undo; a payment is processing (PAYMENT_PROCESSING)
           schema:
             $ref: '#/definitions/Payload'
       security:
@@ -2881,7 +2900,10 @@ paths:
     post:
       consumes:
       - application/json
-      description: Owner only.
+      description: |-
+        Owner only. Schedules the cancellation for the end of the paid period (or trial). In grace that period
+        has already ended: the response still shows status grace with scheduled_cancel_at set, and the
+        cancellation applies within moments, ending access.
       parameters:
       - description: Organization ID
         in: path
@@ -2915,7 +2937,7 @@ paths:
           schema:
             $ref: '#/definitions/Payload'
         "422":
-          description: validation failed
+          description: validation failed; a payment is processing (PAYMENT_PROCESSING)
           schema:
             $ref: '#/definitions/Payload'
       security:
@@ -3067,7 +3089,7 @@ paths:
           schema:
             $ref: '#/definitions/Payload'
         "422":
-          description: validation failed
+          description: validation failed; a payment is processing (PAYMENT_PROCESSING)
           schema:
             $ref: '#/definitions/Payload'
       security:
@@ -3105,7 +3127,7 @@ paths:
           schema:
             $ref: '#/definitions/Payload'
         "422":
-          description: nothing scheduled to undo
+          description: nothing scheduled to undo; a payment is processing (PAYMENT_PROCESSING)
           schema:
             $ref: '#/definitions/Payload'
       security:
@@ -3151,7 +3173,8 @@ paths:
           schema:
             $ref: '#/definitions/Payload'
         "422":
-          description: validation failed
+          description: validation failed; in grace (GRACE_PAYMENT_REQUIRED); a payment
+            is processing (PAYMENT_PROCESSING)
           schema:
             $ref: '#/definitions/Payload'
       security:
@@ -3290,6 +3313,11 @@ paths:
           description: owner role required
           schema:
             $ref: '#/definitions/Payload'
+        "409":
+          description: a payment of one of the subscription's invoices is processing,
+            or of the renewal an ended subscription's end closed (PAYMENT_PROCESSING)
+          schema:
+            $ref: '#/definitions/Payload'
       security:
       - BearerAuth: []
       summary: Create a payment link
@@ -3334,6 +3362,10 @@ paths:
       - billing
   /organizations/{organizationID}/billing/payment-links:
     get:
+      description: |-
+        The subscription's open checkouts (status pending, not yet expired) and the payments still on
+        their way (status processing: a checkout completed with a method that settles later, for 14 days
+        after the checkout was created), whatever the status of the invoice a processing one is for.
       parameters:
       - description: Organization ID
         in: path
@@ -3436,7 +3468,9 @@ paths:
           schema:
             $ref: '#/definitions/Payload'
         "422":
-          description: validation failed
+          description: validation failed; a lower plan (PLAN_CHANGE_IS_DOWNGRADE);
+            in grace a higher plan or another cycle (GRACE_PAYMENT_REQUIRED); a payment
+            is processing (PAYMENT_PROCESSING)
           schema:
             $ref: '#/definitions/Payload'
       security:
@@ -3554,7 +3588,8 @@ paths:
             $ref: '#/definitions/Payload'
         "422":
           description: not cancelled or expired (SUBSCRIPTION_NOT_RESUMABLE), the
-            plan has no price (PLAN_NOT_SELF_SERVICE), or the plan is retired (UNKNOWN_PLAN)
+            plan has no price (PLAN_NOT_SELF_SERVICE), the plan is retired (UNKNOWN_PLAN),
+            or the payment of the renewal its end closed is still processing (PAYMENT_PROCESSING)
           schema:
             $ref: '#/definitions/Payload'
       security:

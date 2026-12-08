@@ -18,11 +18,17 @@ import {
   isBillingSuspensionReason,
   isSelfSuspensionReason,
 } from "@/hooks/use-billing-status"
+import { useInvoices, usePaymentLinks } from "@/features/billing/hooks"
+import {
+  latePaymentOnItsWay,
+  processingInvoiceIds,
+} from "@/features/billing/utils"
 import { Banner, type BannerItem } from "@/components/shared/banner"
 import { ErrorState } from "@/components/shared/error-state"
 import { OrganizationMfaGate } from "@/features/organization/components/organization-mfa-gate"
 import { parseApiError } from "@/lib/api/error"
 import { organizationLoadState } from "@/features/organization/utils/organization-load-state"
+import { suspendedOwnerBillingBannerKey } from "@/features/organization/utils/suspended-owner-banner"
 import { Button } from "@/components/ui/button"
 
 // Routes accessible even when billing is blocked by a pending invoice.
@@ -156,9 +162,24 @@ export function OrganizationLayout() {
     activationUnpaid && !isOwner && !isSuspended
   // An expired subscription only has an invoice to pay once the owner
   // resumes it — until then, "pay the unpaid invoice" would point at nothing.
-  const ownerBillingBannerKey = hasPendingInvoice
-    ? "organization.suspendedOwnerBillingBanner"
-    : "organization.suspendedOwnerExpiredBanner"
+  // While the payment of the renewal its end closed is still on its way, that
+  // payment brings it back and Resume waits for it.
+  const ownerOfEndedSubscription = isOwner && isBillingCausedSuspension
+  const { data: invoicesData, isLoading: invoicesLoading } = useInvoices(
+    organizationId,
+    ownerOfEndedSubscription
+  )
+  const { data: linksData, isLoading: linksLoading } = usePaymentLinks(
+    organizationId,
+    ownerOfEndedSubscription
+  )
+  const ownerBillingBannerKey = suspendedOwnerBillingBannerKey(
+    latePaymentOnItsWay(
+      invoicesData?.data ?? [],
+      processingInvoiceIds(linksData?.data ?? [])
+    ),
+    hasPendingInvoice
+  )
 
   const banners: BannerItem[] = []
   if (showSuspendedBanner && !isOwner) {
@@ -171,7 +192,13 @@ export function OrganizationLayout() {
       action: copyOwnerEmailAction,
     })
   }
-  if (showSuspendedBanner && isOwner) {
+  // Shown once the invoices and payment links are known, so the owner is not
+  // first asked to resume and then told a payment is on its way.
+  if (
+    showSuspendedBanner &&
+    isOwner &&
+    !(ownerOfEndedSubscription && (linksLoading || invoicesLoading))
+  ) {
     banners.push({
       id: "suspended",
       severity: "warning",

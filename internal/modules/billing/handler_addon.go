@@ -35,7 +35,10 @@ type attachAddonRequest struct {
 // @Description  cancellation is scheduled, a decrease is refused with 422
 // @Description  CANCELLATION_SCHEDULED on every status, trialing included. An increase is refused
 // @Description  with 422 PERIOD_INVOICE_PENDING while the first invoice is unpaid, or on an ended
-// @Description  subscription while its Resume invoice is pending.
+// @Description  subscription while its Resume invoice is pending; in grace with 422
+// @Description  GRACE_PAYMENT_REQUIRED. Any change is refused with 422 PAYMENT_PROCESSING while a
+// @Description  payment of a pending invoice is processing, or on an ended subscription while the
+// @Description  payment of the renewal its end closed still is.
 // @Tags         billing
 // @Accept       json
 // @Produce      json
@@ -75,7 +78,7 @@ func (h *handler) attachAddon(c *gin.Context) {
 // @Param        organizationID  path  string  true  "Organization ID"
 // @Param        addonID         path  string  true  "Addon ID"
 // @Success      204             "no content"
-// @Failure      422             {object}  response.Payload  "a cancellation is scheduled (CANCELLATION_SCHEDULED)"
+// @Failure      422             {object}  response.Payload  "a cancellation is scheduled (CANCELLATION_SCHEDULED), or a payment is processing (PAYMENT_PROCESSING)"
 // @Failure      403             {object}  response.Payload  "owner role or MFA step-up required"
 // @Failure      401             {object}  response.Payload  "missing/invalid auth token"
 // @Router       /organizations/{organizationID}/billing/addons/{addonID} [delete]
@@ -101,7 +104,7 @@ func (h *handler) detachAddon(c *gin.Context) {
 // @Param        organizationID  path      string  true  "Organization ID"
 // @Param        addonID         path      string  true  "Addon ID"
 // @Success      200             {object}  response.Payload{data=attachedAddonRecord}
-// @Failure      422             {object}  response.Payload  "nothing scheduled to undo"
+// @Failure      422             {object}  response.Payload  "nothing scheduled to undo; a payment is processing (PAYMENT_PROCESSING)"
 // @Failure      403             {object}  response.Payload  "owner role or MFA step-up required"
 // @Failure      401             {object}  response.Payload  "missing/invalid auth token"
 // @Router       /organizations/{organizationID}/billing/addons/{addonID}/undo [post]

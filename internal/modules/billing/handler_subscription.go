@@ -126,7 +126,7 @@ type changePlanMetadata struct {
 // @Param        organizationID  path      string             true  "Organization ID"
 // @Param        body            body      changePlanRequest  true  "New plan and cycle"
 // @Success      200             {object}  response.Payload{data=subscriptionRecord}
-// @Failure      422             {object}  response.Payload  "validation failed"
+// @Failure      422             {object}  response.Payload  "validation failed; a lower plan (PLAN_CHANGE_IS_DOWNGRADE); in grace a higher plan or another cycle (GRACE_PAYMENT_REQUIRED); a payment is processing (PAYMENT_PROCESSING)"
 // @Failure      403             {object}  response.Payload  "owner role or MFA step-up required"
 // @Failure      401             {object}  response.Payload  "missing/invalid auth token"
 // @Router       /organizations/{organizationID}/billing/plan [patch]
@@ -186,7 +186,7 @@ type downgradeSubscriptionResponse struct {
 // @Param        organizationID  path      string                        true  "Organization ID"
 // @Param        body            body      downgradeSubscriptionRequest  true  "Downgrade details"
 // @Success      200             {object}  response.Payload{data=downgradeSubscriptionResponse}
-// @Failure      422             {object}  response.Payload  "validation failed"
+// @Failure      422             {object}  response.Payload  "validation failed; a payment is processing (PAYMENT_PROCESSING)"
 // @Failure      403             {object}  response.Payload  "owner role or MFA step-up required"
 // @Failure      401             {object}  response.Payload  "missing/invalid auth token"
 // @Router       /organizations/{organizationID}/billing/downgrade [post]
@@ -222,7 +222,7 @@ func (h *handler) downgradeSubscription(c *gin.Context) {
 // @Security     BearerAuth
 // @Param        organizationID  path      string  true  "Organization ID"
 // @Success      200             {object}  response.Payload{data=subscriptionRecord}
-// @Failure      422             {object}  response.Payload  "nothing scheduled to undo"
+// @Failure      422             {object}  response.Payload  "nothing scheduled to undo; a payment is processing (PAYMENT_PROCESSING)"
 // @Failure      403             {object}  response.Payload  "owner role or MFA step-up required"
 // @Failure      401             {object}  response.Payload  "missing/invalid auth token"
 // @Router       /organizations/{organizationID}/billing/downgrade/undo [post]
@@ -269,7 +269,9 @@ type cancelSubscriptionRequest struct {
 
 // cancelSubscription godoc
 // @Summary      Cancel the subscription
-// @Description  Owner only.
+// @Description  Owner only. Schedules the cancellation for the end of the paid period (or trial). In grace that period
+// @Description  has already ended: the response still shows status grace with scheduled_cancel_at set, and the
+// @Description  cancellation applies within moments, ending access.
 // @Tags         billing
 // @Accept       json
 // @Produce      json
@@ -277,7 +279,7 @@ type cancelSubscriptionRequest struct {
 // @Param        organizationID  path      string                     true  "Organization ID"
 // @Param        body            body      cancelSubscriptionRequest  true  "Cancellation reason"
 // @Success      200             {object}  response.Payload{data=subscriptionRecord}
-// @Failure      422             {object}  response.Payload  "validation failed"
+// @Failure      422             {object}  response.Payload  "validation failed; a payment is processing (PAYMENT_PROCESSING)"
 // @Failure      403             {object}  response.Payload  "owner role required"
 // @Failure      401             {object}  response.Payload  "missing/invalid auth token"
 // @Router       /organizations/{organizationID}/billing/cancel [post]
@@ -314,7 +316,7 @@ type extendSubscriptionRequest struct {
 // @Param        organizationID  path      string                      true  "Organization ID"
 // @Param        body            body      extendSubscriptionRequest  true  "Months to extend by, or switch_to_annual"
 // @Success      200             {object}  response.Payload{data=invoiceRecord}
-// @Failure      422             {object}  response.Payload  "validation failed"
+// @Failure      422             {object}  response.Payload  "validation failed; in grace (GRACE_PAYMENT_REQUIRED); a payment is processing (PAYMENT_PROCESSING)"
 // @Failure      403             {object}  response.Payload  "owner role or MFA step-up required"
 // @Failure      401             {object}  response.Payload  "missing/invalid auth token"
 // @Router       /organizations/{organizationID}/billing/extend [post]
@@ -344,7 +346,7 @@ func (h *handler) extendSubscription(c *gin.Context) {
 // @Security     BearerAuth
 // @Param        organizationID  path      string  true  "Organization ID"
 // @Success      200             {object}  response.Payload{data=invoiceRecord}
-// @Failure      422             {object}  response.Payload  "not trialing, a cancellation is scheduled (CANCELLATION_SCHEDULED), or the plan has no price (PLAN_NOT_SELF_SERVICE)"
+// @Failure      422             {object}  response.Payload  "not trialing, a cancellation is scheduled (CANCELLATION_SCHEDULED), the plan has no price (PLAN_NOT_SELF_SERVICE), or a payment is processing (PAYMENT_PROCESSING)"
 // @Failure      403             {object}  response.Payload  "owner role or MFA step-up required"
 // @Failure      401             {object}  response.Payload  "missing/invalid auth token"
 // @Router       /organizations/{organizationID}/billing/activate [post]
@@ -372,7 +374,7 @@ func (h *handler) activateTrialNow(c *gin.Context) {
 // @Security     BearerAuth
 // @Param        organizationID  path      string  true  "Organization ID"
 // @Success      200             {object}  response.Payload{data=subscriptionRecord}
-// @Failure      422             {object}  response.Payload  "not cancelled or expired (SUBSCRIPTION_NOT_RESUMABLE), the plan has no price (PLAN_NOT_SELF_SERVICE), or the plan is retired (UNKNOWN_PLAN)"
+// @Failure      422             {object}  response.Payload  "not cancelled or expired (SUBSCRIPTION_NOT_RESUMABLE), the plan has no price (PLAN_NOT_SELF_SERVICE), the plan is retired (UNKNOWN_PLAN), or the payment of the renewal its end closed is still processing (PAYMENT_PROCESSING)"
 // @Failure      403             {object}  response.Payload  "owner role required"
 // @Failure      401             {object}  response.Payload  "missing/invalid auth token"
 // @Router       /organizations/{organizationID}/billing/resume [post]

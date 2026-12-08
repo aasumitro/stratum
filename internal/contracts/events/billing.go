@@ -18,6 +18,7 @@ const (
 	RoutingKeySubscriptionPaymentFinal  = "billing.subscription.payment-final"
 	RoutingKeyTrialStarted              = "billing.subscription.trial-started"
 	RoutingKeyUsageLimitWarning         = "billing.usage.limit-warning"
+	RoutingKeySubscriptionGraceStarted  = "billing.subscription.grace-started"
 )
 
 // RoutingKeySubscriptionExpiringSoon
@@ -100,6 +101,19 @@ type SubscriptionActivated struct {
 	SubscriptionID string    `json:"subscription_id"`
 	Plan           string    `json:"plan"`
 	ActivatedAt    time.Time `json:"activated_at"`
+}
+
+// SubscriptionGraceStarted is published when a subscription's period ends with
+// its renewal unpaid and it enters grace: access continues, at most until
+// AccessUntil. PaymentProcessing is set when a payment that holds grace (the
+// renewal's or an extension's) is on its way, which keeps access until
+// AccessUntil unless that payment fails.
+type SubscriptionGraceStarted struct {
+	OrgID             string    `json:"org_id"`
+	SubscriptionID    string    `json:"subscription_id"`
+	Plan              string    `json:"plan"`
+	AccessUntil       time.Time `json:"access_until"`
+	PaymentProcessing bool      `json:"payment_processing"`
 }
 
 type SubscriptionCancelled struct {

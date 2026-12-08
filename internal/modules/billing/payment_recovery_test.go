@@ -270,8 +270,9 @@ func TestIntegration_Webhook_LatePayment_AfterARealExpiry_Reactivates(t *testing
 				}
 			}
 
+			// Ended longer ago than the grace period lasts, so the check ends it.
 			if _, err := pool.Exec(t.Context(),
-				`UPDATE billing.subscriptions SET period_end = now() - interval '1 minute' WHERE id = $1`, subID); err != nil {
+				`UPDATE billing.subscriptions SET period_end = now() - interval '8 days' WHERE id = $1`, subID); err != nil {
 				t.Fatalf("end the period: %v", err)
 			}
 			end, _ := getSubscriptionExpectedEnd(pool, subID)
@@ -370,8 +371,9 @@ func TestIntegration_ExpireIfDue_ClosesFailedCheckoutsAtProvider(t *testing.T) {
 	subID := provisionActive(t, pool, orgID, user, "2 days")
 	invID := seedInvoice(pool, subID, "USD", 900)
 	seedLinkWithStatus(t, pool, invID, "cs_e03_renewal", "pending")
+	// Ended longer ago than the grace period lasts, so the check ends it.
 	if _, err := pool.Exec(t.Context(),
-		`UPDATE billing.subscriptions SET period_end = now() - interval '1 minute' WHERE id = $1`, subID); err != nil {
+		`UPDATE billing.subscriptions SET period_end = now() - interval '8 days' WHERE id = $1`, subID); err != nil {
 		t.Fatalf("end the period: %v", err)
 	}
 	end, _ := getSubscriptionExpectedEnd(pool, subID)

@@ -77,6 +77,9 @@ export function DowngradeWizard({
   // destructive/proration copy for a plain scheduled-effective note
   // whenever this is false.
   const appliesNow = downgradeAppliesNow(subscriptionStatus)
+  // In grace the period end has passed: the downgrade applies once the overdue
+  // renewal, reissued at the lower price, is paid.
+  const inGrace = subscriptionStatus === "grace"
   const [step, setStep] = useState<Step>("preview")
   // Frozen at confirm time — see UpgradeWizard's identical field for why
   // (the preview query's enabled condition goes false once step flips to
@@ -226,10 +229,14 @@ export function DowngradeWizard({
             <DialogDescription>
               {appliesNow
                 ? t("billing.downgrade.successDescription")
-                : t("billing.downgrade.scheduledSuccessDescription", {
-                    plan: targetPlanInfo?.name ?? targetPlan,
-                    date: formatDate(currentPeriodEnd),
-                  })}
+                : inGrace
+                  ? t("billing.downgrade.graceSuccessDescription", {
+                      plan: targetPlanInfo?.name ?? targetPlan,
+                    })
+                  : t("billing.downgrade.scheduledSuccessDescription", {
+                      plan: targetPlanInfo?.name ?? targetPlan,
+                      date: formatDate(currentPeriodEnd),
+                    })}
             </DialogDescription>
           </DialogHeader>
 
@@ -356,9 +363,11 @@ export function DowngradeWizard({
               <b className="text-foreground">
                 {t("billing.plans.noChargeToday")}
               </b>{" "}
-              {t("billing.downgrade.scheduledReviewNote", {
-                date: formatDate(currentPeriodEnd),
-              })}
+              {inGrace
+                ? t("billing.downgrade.graceReviewNote")
+                : t("billing.downgrade.scheduledReviewNote", {
+                    date: formatDate(currentPeriodEnd),
+                  })}
             </p>
           )}
 
@@ -571,9 +580,11 @@ export function DowngradeWizard({
             <b className="text-foreground">
               {t("billing.plans.noChargeToday")}
             </b>{" "}
-            {t("billing.downgrade.scheduledReviewNote", {
-              date: formatDate(currentPeriodEnd),
-            })}
+            {inGrace
+              ? t("billing.downgrade.graceReviewNote")
+              : t("billing.downgrade.scheduledReviewNote", {
+                  date: formatDate(currentPeriodEnd),
+                })}
           </p>
         )}
 

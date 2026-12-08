@@ -76,9 +76,10 @@ func (h *handler) handleStripeWebhook(c *gin.Context) {
 	// Route by event type — only checkout.session.* and payment_intent.payment_failed are handled.
 	// All other event types are ACK'd immediately to prevent Stripe retries.
 	// A delayed-notification payment method (bank debit, transfer) completes
-	// the session unpaid ("checkout.session.completed" normalizes to pending)
-	// and reports the outcome later through the async_payment_* events, which
-	// carry the same Checkout Session and resolve the same way.
+	// the session unpaid ("checkout.session.completed" normalizes to
+	// processing: the money is on its way) and reports the outcome later
+	// through the async_payment_* events, which carry the same Checkout Session
+	// and resolve the same way.
 	var status string
 	ref := webhookLinkRef{externalID: payload.Data.Object.ID}
 	switch payload.Type {
@@ -92,6 +93,10 @@ func (h *handler) handleStripeWebhook(c *gin.Context) {
 		status = statusExpired
 	case "checkout.session.async_payment_failed", "payment_intent.payment_failed":
 		status = statusFailed
+		// The session's delayed payment failed: that checkout is over, and a
+		// redelivered "completed" for it must not make it look processing again.
+		// A payment_intent failure is one attempt; the session can still complete.
+		ref.closesCheckout = payload.Type == "checkout.session.async_payment_failed"
 		if payload.Type == "payment_intent.payment_failed" {
 			// The data object here is a PaymentIntent (pi_...), not the
 			// Checkout Session (cs_...) stored in payment_links.external_id
@@ -263,6 +268,8 @@ func normalizeStripeStatus(s string) string {
 	switch s {
 	case statusPaid, "no_payment_required":
 		return statusPaid
+	case "unpaid":
+		return statusProcessing
 	case "canceled", statusCancelled:
 		return statusFailed
 	default:

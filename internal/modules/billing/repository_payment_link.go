@@ -43,12 +43,19 @@ func (r *repository) insertPaymentLink(
 	// the provider call that created this checkout was in flight, and its void
 	// expired only the links that existed then. FOR SHARE makes a void racing
 	// this insert either finish first (and the row is skipped) or wait for it
-	// (and see the link). No row means pgx.ErrNoRows.
+	// (and see the link). Nor while a payment of any pending invoice of its
+	// subscription is processing, which can have begun during that call too. No
+	// row means pgx.ErrNoRows.
 	err := q.QueryRow(ctx, `
 		INSERT INTO billing.payment_links
 		    (id, invoice_id, provider, currency, amount_cents, external_id, url, expires_at)
 		SELECT $1, $2, $3, $4, $5, $6, $7, $8
 		WHERE EXISTS (SELECT 1 FROM billing.invoices WHERE id = $2 AND status = 'pending' FOR SHARE)
+		  AND NOT EXISTS (
+		      SELECT 1 FROM billing.payment_links pl
+		      JOIN billing.invoices i ON i.id = pl.invoice_id
+		      WHERE i.subscription_id = (SELECT subscription_id FROM billing.invoices WHERE id = $2)
+		        AND i.status = 'pending' AND `+processingCounts+`)
 		RETURNING id, invoice_id, provider, currency, amount_cents,
 		          external_id, url, status, expires_at, created_at`,
 		id, invoiceID, provider, currency, amountCents, externalID, url, expiresAt,
@@ -136,8 +143,12 @@ func (r *repository) listActivePaymentLinks(
 		       pl.external_id, pl.url, pl.status, pl.expires_at, pl.created_at
 		FROM billing.payment_links pl
 		JOIN billing.invoices i ON i.id = pl.invoice_id
-		WHERE i.subscription_id = $1 AND pl.status = 'pending'
-		  AND (pl.expires_at IS NULL OR pl.expires_at > now())
+		WHERE i.subscription_id = $1
+		  AND ((pl.status = 'pending' AND (pl.expires_at IS NULL OR pl.expires_at > now()))
+		       -- A completed checkout whose payment is on its way: its own expiry
+		       -- no longer matters. Listed whatever its invoice's status, so an
+		       -- ended subscription shows the payment that will bring it back.
+		       OR `+processingCounts+`)
 		ORDER BY pl.created_at DESC`,
 		subscriptionID,
 	)
@@ -182,6 +193,68 @@ func (r *repository) findActivePaymentLinkByInvoice(
 		return nil, fmt.Errorf("billing.findActivePaymentLinkByInvoice: %w", err)
 	}
 	return &pl, nil
+}
+
+// processingCounts is true, for a payment link aliased pl, while its payment is
+// processing and still counts. A checkout completes within a day of being created
+// and its outcome follows within days, so one older than processingMaxDays whose
+// outcome never arrived stops counting: it no longer blocks a payment or an
+// action, or holds grace. Its status stays, so the payment still applies if it lands.
+var processingCounts = fmt.Sprintf(
+	`(pl.status = 'processing' AND pl.created_at > now() - interval '%d days')`, processingMaxDays)
+
+// hasProcessingPayment reports whether a payment is processing on one of the
+// subscription's pending invoices.
+func (r *repository) hasProcessingPayment(ctx context.Context, q db.Querier, subscriptionID string) (bool, error) {
+	var processing bool
+	err := q.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM billing.payment_links pl
+			JOIN billing.invoices i ON i.id = pl.invoice_id
+			WHERE i.subscription_id = $1 AND i.status = 'pending' AND `+processingCounts+`
+		)`, subscriptionID).Scan(&processing)
+	if err != nil {
+		return false, fmt.Errorf("billing.hasProcessingPayment: %w", err)
+	}
+	return processing, nil
+}
+
+// processingUntil is how long a payment processing for one of the subscription's
+// pending invoices of kinds keeps counting: until the latest such link reaches
+// processingMaxDays. nil when none counts.
+func (r *repository) processingUntil(ctx context.Context, q db.Querier, subscriptionID string, kinds ...string) (*time.Time, error) {
+	var until *time.Time
+	err := q.QueryRow(ctx, `
+		SELECT max(pl.created_at) + make_interval(days => $3)
+		FROM billing.payment_links pl
+		JOIN billing.invoices i ON i.id = pl.invoice_id
+		WHERE i.subscription_id = $1 AND i.status = 'pending' AND i.kind = ANY($2) AND `+processingCounts,
+		subscriptionID, kinds, processingMaxDays).Scan(&until)
+	if err != nil {
+		return nil, fmt.Errorf("billing.processingUntil: %w", err)
+	}
+	return until, nil
+}
+
+// latePaymentProcessing reports whether an ended subscription still has a payment on
+// its way for the renewal or activation its end closed (failed, or voided). That
+// payment reactivates it when it lands (recoverLatePayment), so a Resume paid
+// meanwhile would charge the same period twice.
+func (r *repository) latePaymentProcessing(ctx context.Context, q db.Querier, subscriptionID string) (bool, error) {
+	var processing bool
+	err := q.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM billing.payment_links pl
+			JOIN billing.invoices i ON i.id = pl.invoice_id
+			JOIN billing.subscriptions s ON s.id = i.subscription_id
+			WHERE s.id = $1 AND s.status IN ('expired', 'cancelled')
+			  AND i.status IN ('failed', 'void') AND i.kind IN ('subscription', 'activation')
+			  AND `+processingCounts+`
+		)`, subscriptionID).Scan(&processing)
+	if err != nil {
+		return false, fmt.Errorf("billing.latePaymentProcessing: %w", err)
+	}
+	return processing, nil
 }
 
 // closedLink is a payment link that was still open — pending, or failed

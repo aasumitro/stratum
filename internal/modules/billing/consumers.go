@@ -89,8 +89,9 @@ func (m *Module) Consumers(mqConn *messaging.Connection, log *slog.Logger) []*me
 			PrefetchCount: 10,
 		}, m.Worker.HandleSubscriptionPaymentRemind, log),
 
-		// billing: dunning day-7 check (outbox row with not_before 7 days after
-		// a failed payment). Only this queue binds the scheduled key; a notice
+		// billing: dunning final check (outbox row with not_before 7 days after
+		// a failed payment, or 6 days after a period ended unpaid into grace).
+		// Only this queue binds the scheduled key; a notice
 		// that still applies is published as RoutingKeyInvoicePaymentFinalNotice.
 		messaging.NewConsumer(mqConn, messaging.ConsumerSpec{
 			Exchange: messaging.ExchangeSpec{Name: events.ExchangeBilling},

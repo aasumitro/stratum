@@ -44,8 +44,9 @@ Migrations live in `db/migrations/` as numbered up/down pairs: one per schema th
 | 000024 | `notification` | Validates the 000022 status check (`VALIDATE CONSTRAINT`, writes continue during the scan) |
 | 000025 | `audit` | `audit.events.export_seq` and `audit.exports`: what the write-once copy has taken, written only through `audit.claim_export` and `audit.finish_export` (worker); the runtime roles may insert only an event's own columns, not `created_at` or `export_seq` |
 | 000026 | `audit` | `idx_audit_export` on `(export_seq, created_at)`, built `CONCURRENTLY` (its own one-statement file) |
+| 000027 | `billing` | `subscriptions.status` gains `grace`, with `grace_until` (required while in grace, `ck_subscriptions_grace_until`); `payment_links.status` gains `processing`; `subscription_history.action` gains `grace`. The checks are added validated in the migration's own transaction. Down: `grace` becomes `past_due` and `processing` becomes `pending` (FORCE RLS lifted for those updates), grace history rows are deleted, the column is dropped |
 
-`000011`–`000026` change released schemas as new pairs, so a 0.5.0 database upgrades with `make migrate-up` once the `stratum_operator` role exists ([12-operations](12-operations.md)). Earlier releases edited schema files **in place**, which needed fresh infra (0.5.0's upgrade notes in `CHANGELOG.md`). The next free number is `000027`. Apply with `make migrate-up`; create a new pair with `make migrate-create name=<snake_case>`. A single schema can be extracted with `pg_dump --schema=<schema>`.
+`000011`–`000027` change released schemas as new pairs, so a 0.5.0 database upgrades with `make migrate-up` once the `stratum_operator` role exists ([12-operations](12-operations.md)). Earlier releases edited schema files **in place**, which needed fresh infra (0.5.0's upgrade notes in `CHANGELOG.md`). The next free number is `000027`. Apply with `make migrate-up`; create a new pair with `make migrate-create name=<snake_case>`. A single schema can be extracted with `pg_dump --schema=<schema>`.
 
 ## The billing catalog
 

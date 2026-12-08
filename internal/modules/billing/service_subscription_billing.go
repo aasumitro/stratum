@@ -314,8 +314,17 @@ func (s *service) extendSubscription(
 		if sub, err = s.repo.findSubscriptionByID(ctx, tx, sub.ID); err != nil {
 			return err
 		}
+		// In grace the months would stack on a period still unpaid.
+		if sub.Status == statusGrace {
+			return errGracePaymentRequired()
+		}
 		if sub.Status != statusActive || sub.PeriodStart == nil || sub.PeriodEnd == nil {
 			return ErrSubscriptionNotExtendable
+		}
+		// Paying the extension voids a pending renewal or add-on increase, which a
+		// payment on its way would then arrive for.
+		if err := s.refuseWhileProcessing(ctx, sub); err != nil {
+			return err
 		}
 		// The renewal priced from a schedule is paid: the months after it are
 		// already at the scheduled price, so nothing is added until it applies.
@@ -409,6 +418,9 @@ func (s *service) activateTrialNow(
 			return
 		}
 		inv = nil
+		if _, ok := errors.AsType[*apperr.Error](err); ok {
+			return
+		}
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
 			err = apperr.NotFound("SUBSCRIPTION_NOT_FOUND", "subscription not found", err)
@@ -461,6 +473,11 @@ func (s *service) activateTrialNow(
 		// cancellation anyway.
 		if sub.ScheduledCancelAt != nil {
 			return ErrCancellationScheduled
+		}
+		// Activating voids the invoice converting the trial, which a payment on its
+		// way would then arrive for.
+		if err := s.refuseWhileProcessing(ctx, sub); err != nil {
+			return err
 		}
 		// An invoice converting the trial may already be out, in its last three days.
 		// This replaces it: paying both would buy two cycles, and either one left open
@@ -562,6 +579,8 @@ func (s *service) resumeSubscription(
 			err = apperr.Validation("UNKNOWN_PLAN", "unknown plan")
 		case errors.Is(err, ErrPlanNotSelfServe):
 			err = apperr.Validation(planNotSelfServeCode, planNotSelfServeMsg)
+		case errors.Is(err, ErrPaymentProcessing):
+			err = errPaymentProcessing()
 		default:
 			err = apperr.Internal("SUBSCRIPTION_RESUME_FAILED", "failed to resume subscription", err)
 		}
@@ -617,6 +636,16 @@ func (s *service) resumeWithInvoice(ctx context.Context, sub *subscriptionRecord
 		}
 		if current.Status != statusCancelled && current.Status != statusExpired {
 			return ErrSubscriptionNotResumable
+		}
+		// The payment of the period its end closed is still on its way, and brings
+		// it back when it lands (recoverLatePayment): a Resume paid meanwhile would
+		// pay for the same period twice.
+		late, err := s.repo.latePaymentProcessing(ctx, s.querier(ctx), sub.ID)
+		if err != nil {
+			return err
+		}
+		if late {
+			return ErrPaymentProcessing
 		}
 		kinds, err := s.repo.pendingInvoiceKinds(ctx, s.querier(ctx), sub.ID)
 		if err != nil {

@@ -51,9 +51,10 @@ func (w *Worker) HandleOrganizationCreated(ctx context.Context, body []byte) err
 	return nil
 }
 
-// HandleSubscriptionCheck processes a delayed end-of-period check: a
-// subscription past its end date is ended by expireIfDue — cancelled when a
-// cancellation is scheduled, expired otherwise.
+// HandleSubscriptionCheck processes a delayed end-of-period check through
+// expireIfDue: a subscription past its end date enters grace when its renewal
+// is still owed, or ends — cancelled when a cancellation is scheduled, expired
+// otherwise; one in grace stays there or ends when its grace is over.
 func (w *Worker) HandleSubscriptionCheck(ctx context.Context, body []byte) error {
 	check, err := events.Decode[events.SubscriptionCheck](body)
 	if err != nil {
@@ -122,20 +123,23 @@ func (w *Worker) HandleSubscriptionPaymentRemind(ctx context.Context, body []byt
 }
 
 // HandleSubscriptionPaymentFinal is HandleSubscriptionPaymentRemind for the
-// day-7 final notice, published under RoutingKeyInvoicePaymentFinalNotice.
+// final notice (day 7 after a failed payment, day 6 of grace), published under
+// RoutingKeyInvoicePaymentFinalNotice.
 func (w *Worker) HandleSubscriptionPaymentFinal(ctx context.Context, body []byte) error {
 	return w.forwardDunningNotice(ctx, body, events.RoutingKeyInvoicePaymentFinalNotice)
 }
 
 // forwardDunningNotice publishes a scheduled dunning notice (payload
 // events.InvoiceFailed) under publishKey only while it is still true: the
-// invoice is still pending, it backs the subscription's own period (a failed
-// extension or addon-increase payment leaves the current period paid), and
-// the subscription has not ended. A renewal invoice is created three days
-// before period_end, so by day 3 its subscription has usually either been
-// paid or expired — expireIfDue then marks the invoice failed (no longer
-// payable) and SubscriptionExpired has already told the owner. It never
-// publishes its own input keys: its queues bind those, so doing so would loop.
+// invoice is still pending, no payment of the subscription is processing, the
+// invoice backs the subscription's own period (a failed extension or
+// addon-increase payment leaves the current period paid), and the subscription
+// has not ended. A renewal voided and issued again since the notice was queued
+// (a schedule change reprices it) is replaced by the subscription's current
+// pending renewal or activation, which the notice is then about. A renewal
+// still unpaid at period_end keeps its subscription in grace, so its notices
+// are sent until it is paid or the subscription ends. It never publishes its
+// own input keys: its queues bind those, so doing so would loop.
 func (w *Worker) forwardDunningNotice(ctx context.Context, body []byte, publishKey string) error {
 	evt, err := events.Decode[events.InvoiceFailed](body)
 	if err != nil {
@@ -155,11 +159,28 @@ func (w *Worker) forwardDunningNotice(ctx context.Context, body []byte, publishK
 	if err != nil {
 		return fmt.Errorf("billing.forwardDunningNotice: find subscription: %w", err)
 	}
-	live := sub.Status == statusActive || sub.Status == statusTrialing || sub.Status == statusPastDue
-	if inv.Status != statusPending || !isPeriodBacking(inv.Kind) || !live {
+	if inv.Status == statusVoid && isPeriodBacking(inv.Kind) {
+		current, err := w.svc.repo.findPendingPeriodInvoice(ctx, w.svc.pool, sub.ID)
+		switch {
+		case err == nil:
+			inv = current
+			evt.InvoiceID = current.ID
+		case !errors.Is(err, pgx.ErrNoRows):
+			return fmt.Errorf("billing.forwardDunningNotice: find current invoice: %w", err)
+		}
+	}
+	live := sub.Status == statusActive || sub.Status == statusTrialing || sub.Status == statusPastDue ||
+		sub.Status == statusGrace
+	// While a payment of the subscription is on its way, no other is taken: a
+	// reminder would ask for a payment Pay refuses.
+	processing, err := w.svc.repo.hasProcessingPayment(ctx, w.svc.pool, sub.ID)
+	if err != nil {
+		return fmt.Errorf("billing.forwardDunningNotice: %w", err)
+	}
+	if inv.Status != statusPending || !isPeriodBacking(inv.Kind) || !live || processing {
 		slog.Info("skipping dunning notice that no longer applies",
 			"invoice_id", inv.ID, "invoice_status", inv.Status, "invoice_kind", inv.Kind,
-			"subscription_status", sub.Status, "routing_key", publishKey)
+			"subscription_status", sub.Status, "payment_processing", processing, "routing_key", publishKey)
 		return nil
 	}
 	return w.svc.enqueueEvent(ctx, publishKey, evt.OrgID, evt)
@@ -436,11 +457,13 @@ func (w *Worker) HandleSubscriptionAutoInvoice(ctx context.Context, body []byte)
 		if _, linkErr := w.svc.repo.findActivePaymentLinkByInvoice(ctx, w.svc.pool, pending.ID); linkErr == nil {
 			return nil
 		}
-		if _, err := w.svc.createPaymentLink(ctx, "", "", pending.ID); err != nil {
+		// While a payment of the subscription is on its way no checkout is opened;
+		// Pay opens one once it has settled.
+		if _, err := w.svc.createPaymentLink(ctx, "", "", pending.ID); err != nil && !errors.Is(err, ErrPaymentProcessing) {
 			return fmt.Errorf("billing.HandleSubscriptionAutoInvoice: regenerate payment link: %w", err)
 		}
 	case inv != nil:
-		if _, err := w.svc.createPaymentLink(ctx, "", "", inv.ID); err != nil {
+		if _, err := w.svc.createPaymentLink(ctx, "", "", inv.ID); err != nil && !errors.Is(err, ErrPaymentProcessing) {
 			return fmt.Errorf("billing.HandleSubscriptionAutoInvoice: create payment link: %w", err)
 		}
 	}

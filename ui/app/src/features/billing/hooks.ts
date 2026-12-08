@@ -177,14 +177,46 @@ export function useEligibleCouponsForNewOrg(enabled = true) {
 export function useCancelSubscription(organizationId: string) {
   const queryClient = useQueryClient()
   const { t } = useTranslation()
-  return useHTTPActionPost<void, { reason: CancelReason; details?: string }>({
+  return useHTTPActionPost<
+    Subscription,
+    { reason: CancelReason; details?: string }
+  >({
     url: API.billing(organizationId, "cancel"),
     options: {
-      onSuccess: () => {
-        toast.success(t("billing.subscription.cancelled"))
+      onSuccess: (res) => {
+        // In grace the paid period has already ended: the cancellation applies
+        // within moments, through a check the API queues, which also fails what
+        // is pending and suspends the organization. Billing and the
+        // organization are read again once that has had time to run, twice in
+        // case the first read comes too early.
+        const inGrace = res.data?.status === "grace"
+        toast.success(
+          t(
+            inGrace
+              ? "billing.cancel.graceSuccessTitle"
+              : "billing.subscription.cancelled"
+          )
+        )
         void queryClient.invalidateQueries({
           queryKey: queryKeys.billing.subscription(organizationId),
         })
+        if (inGrace) {
+          for (const delay of [5000, 15000]) {
+            setTimeout(() => {
+              void queryClient.invalidateQueries({
+                queryKey: ["billing", organizationId],
+              })
+              void queryClient.invalidateQueries({
+                queryKey: queryKeys.organizations.detail(organizationId),
+              })
+              // The organizations list carries the suspension the sidebar reads.
+              void queryClient.invalidateQueries({
+                queryKey: queryKeys.organizations.list(),
+                exact: true,
+              })
+            }, delay)
+          }
+        }
         void queryClient.invalidateQueries({
           queryKey: queryKeys.billing.preview(organizationId),
         })
@@ -428,11 +460,11 @@ export function useUndoScheduledCancellation(organizationId: string) {
   })
 }
 
-export function usePaymentLinks(organizationId: string) {
+export function usePaymentLinks(organizationId: string, enabled = true) {
   return useHTTPQuery<PaymentLink[]>({
     queryKey: queryKeys.billing.paymentLinks(organizationId),
     url: API.billing(organizationId, "payment-links"),
-    options: { retry: false },
+    options: { retry: false, enabled },
   })
 }
 
