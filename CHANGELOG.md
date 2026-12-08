@@ -78,6 +78,10 @@ waits up to 14 days for one of them.
   permission matrix the app enforces.
 - CI: an `Images` job builds the API and worker images, scans each with Trivy (fails on a fixable HIGH/CRITICAL) and
   records an SPDX SBOM per image (syft). Third-party actions are pinned to a commit.
+- CI: an `E2E` job runs the web app's Playwright suite on a pull request that changes the web app or the API, against
+  a freshly migrated database and the API, signing in to the Supabase project named by four repository secrets
+  (`TEST_ACCOUNT_OWNER_EMAIL`, `TEST_ACCOUNT_OWNER_PASSWORD`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`). A pull
+  request without them, from a fork or from Dependabot, skips it.
 - `SECURITY.md`: a vulnerability reporting policy with a placeholder contact (`security@your-domain.example`) for the
   adopting project to replace.
 - Billing: a renewal still unpaid when the period ends no longer cuts access at that second. The subscription enters
@@ -130,6 +134,9 @@ waits up to 14 days for one of them.
   sends in a form Studio cannot read is handed back too. A failed browse shows its error instead of an empty queue.
 - CI: runs only on pull requests to `main`. A push to `dev` with the release pull request open no longer starts a
   second, identical run.
+- Web e2e: six cancel specs failed from 2026-12-02. Their subscriptions renewed on 2027-01-01, which came within 30
+  days, so the billing page showed the pending-changes bar with an unmocked invoice preview and crashed. The billing
+  specs' subscriptions now end in 2099.
 - Organization: an organization can no longer end up with two owner memberships (migration `000016`). Suspend and role
   change re-check the owner under the organization lock a transfer takes, and never move an owner membership. Account
   deletion removes memberships first and never the owner membership of an organization that is not deleted: a user made

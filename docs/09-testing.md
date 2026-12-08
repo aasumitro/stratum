@@ -50,12 +50,14 @@ Web's unit tests run with `npm test` in `ui/app`, which pins `LC_ALL=en_US.UTF-8
 Web's e2e suite runs separately, from `ui/app`:
 
 ```bash
-npm run test:e2e   # Playwright — auth + onboarding, needs infra + API running
+npm run test:e2e   # Playwright — auth, onboarding and billing flows, needs infra + API running
 ```
 
 It logs in with the owner-role test account (`TEST_ACCOUNT_OWNER_EMAIL`/`PASSWORD`, repo-root `.env.local`) against real Supabase and the real backend, then intercepts the profile/organization lookups so the onboarding wizard's steps render deterministically without touching that account's actual state. `TEST_ACCOUNT_ADMIN_EMAIL`/`PASSWORD` and `TEST_ACCOUNT_MEMBER_EMAIL`/`PASSWORD` (same org, different roles) also live in `.env.local` for manual cross-role checks — the automated e2e suite only uses the owner account.
 
-Every test signs in for real, so back-to-back full runs can trip Supabase's sign-in rate limit: tests then time out on the login page, which shows "Request rate limit reached". Wait a few minutes before rerunning. Billing specs mock the org-scoped catalogs (`/billing/plans/catalog`, `/billing/addons/catalog`) the billing page actually reads, and every attached add-on carries its catalog `prices`, as the API returns them.
+Every test signs in for real, so back-to-back full runs can trip Supabase's sign-in rate limit: tests then time out on the login page, which shows "Request rate limit reached". Wait a few minutes before rerunning. Billing specs mock the org-scoped catalogs (`/billing/plans/catalog`, `/billing/addons/catalog`) the billing page actually reads, and every attached add-on carries its catalog `prices`, as the API returns them. Their subscriptions end in 2099: a renewal within 30 days of today shows the pending-changes bar, which reads an invoice preview the specs do not mock.
+
+CI runs the same suite in its E2E job, on a pull request that changes the web app or the API. The job migrates a fresh database, starts the API (no worker) and signs in to the Supabase project named by four repository secrets: `TEST_ACCOUNT_OWNER_EMAIL`, `TEST_ACCOUNT_OWNER_PASSWORD`, `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`. A pull request without them, from a fork or from Dependabot, skips the job. On that empty database the real sign-in lands on onboarding; the onboarding and billing specs intercept the API calls they read.
 
 The full pre-merge sequence (what CI runs for the API): `go vet ./...` → `gofmt -w .` → `golangci-lint run ./...` → `govulncheck ./...` → `go test ./... -race -count=1 -timeout 120s`. CI also scans the git history for secrets (gitleaks) on every event, and when the images' inputs change builds the API and worker images, records an SPDX SBOM for each (syft) and scans them (Trivy, failing on a fixable HIGH/CRITICAL).
 

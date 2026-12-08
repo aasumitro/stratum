@@ -61,7 +61,7 @@ async function mockBillingAPIs(
           cycle: "monthly",
           status: "active",
           currency: "USD",
-          period_end: "2027-01-01T00:00:00Z",
+          period_end: "2099-01-01T00:00:00Z",
           max_extendable_months: 24,
           ...subscription,
         },
@@ -162,8 +162,8 @@ test("cancelling a trial schedules it for the trial end", async ({ page }) => {
   )
   await mockBillingAPIs(page, {
     status: "trialing",
-    period_end: "2027-01-01T00:00:00Z",
-    trial_end: "2027-01-01T00:00:00Z",
+    period_end: "2099-01-01T00:00:00Z",
+    trial_end: "2099-01-01T00:00:00Z",
   })
   await loginAsTestAccount(page)
 

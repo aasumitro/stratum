@@ -63,7 +63,7 @@ async function mockBillingAPIs(
           cycle: "monthly",
           status: opts.status ?? "active",
           currency: "USD",
-          period_end: "2027-01-01T00:00:00Z",
+          period_end: "2099-01-01T00:00:00Z",
           max_extendable_months: 24,
         },
         status: { error: false },
