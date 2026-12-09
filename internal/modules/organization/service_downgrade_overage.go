@@ -112,9 +112,9 @@ func (s *service) resolveMemberOverage(
 }
 
 // runMemberRemovalSideEffects runs the post-commit work for a downgrade's bulk
-// member removal: usage-cache resync and per-member role-cache invalidation
-// (matching removeMember's handler_member.go invalidateRole call: without it
-// a bulk-removed member keeps their cached RBAC role, and with it access to
+// member removal: usage-cache resync and per-member access-cache invalidation
+// (matching removeMember's handler_member.go invalidateAccess call: without it
+// a bulk-removed member keeps their cached access, and with it access to
 // the organization, until the cache's own TTL expires on its own). The
 // MemberRemoved events themselves are enqueued transactionally inside
 // resolveDowngradeOverage's own db.WithTx above, not here — these two
@@ -128,7 +128,7 @@ func (s *service) runMemberRemovalSideEffects(ctx context.Context, organizationI
 	s.syncMemberUsage(ctx, organizationID)
 	if s.cacheInval != nil {
 		for _, authSub := range removedAuthSubs {
-			s.cacheInval.InvalidateMemberRole(ctx, organizationID, authSub)
+			s.cacheInval.InvalidateMemberAccess(ctx, organizationID, authSub)
 		}
 	}
 }

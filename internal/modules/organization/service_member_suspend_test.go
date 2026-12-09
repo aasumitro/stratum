@@ -75,8 +75,8 @@ func TestIntegration_SuspendMember_BlocksAccessAndFreesSeat(t *testing.T) {
 		t.Errorf("active member count: want %d, got %d", before-1, after)
 	}
 
-	if role, _ := mod.GetMemberRole(t.Context(), orgID, "mem_1"); role != "" {
-		t.Errorf("suspended member should resolve to no role, got %q", role)
+	if access, _ := mod.GetMemberAccess(t.Context(), orgID, "mem_1"); access.Role != "" {
+		t.Errorf("suspended member should resolve to no role, got %q", access.Role)
 	}
 
 	// A suspended member is bounced from every org-scoped route.
@@ -122,8 +122,8 @@ func TestIntegration_SuspendMember_BlocksAccessAndFreesSeat(t *testing.T) {
 	if after := suspendActiveMemberCount(t, pool, orgID); after != before {
 		t.Errorf("active member count after reinstate: want %d, got %d", before, after)
 	}
-	if role, err := mod.GetMemberRole(t.Context(), orgID, "mem_1"); err != nil || role != "member" {
-		t.Errorf("reinstated member role: want \"member\", got %q (err %v)", role, err)
+	if access, err := mod.GetMemberAccess(t.Context(), orgID, "mem_1"); err != nil || access.Role != "member" {
+		t.Errorf("reinstated member role: want \"member\", got %q (err %v)", access.Role, err)
 	}
 	if n := suspendOutboxCount(t, pool, events.RoutingKeyMemberReinstated, orgID); n != 1 {
 		t.Errorf("outbox rows for %s: want 1, got %d", events.RoutingKeyMemberReinstated, n)
@@ -152,8 +152,8 @@ func TestIntegration_ReinstateMember_RechecksSeatLimit(t *testing.T) {
 		t.Errorf("reinstate at cap: body should carry PLAN_LIMIT_REACHED, got %s", w.Body)
 	}
 	// Still suspended — no partial state.
-	if role, _ := mod.GetMemberRole(t.Context(), orgID, "mem_1"); role != "" {
-		t.Errorf("member should stay suspended after a failed reinstate, got role %q", role)
+	if access, _ := mod.GetMemberAccess(t.Context(), orgID, "mem_1"); access.Role != "" {
+		t.Errorf("member should stay suspended after a failed reinstate, got role %q", access.Role)
 	}
 
 	// Free a seat, then the same reinstate succeeds.
@@ -163,8 +163,8 @@ func TestIntegration_ReinstateMember_RechecksSeatLimit(t *testing.T) {
 	if w := serveOrg(t, engine, http.MethodPost, "/api/organizations/"+orgID+"/members/mem_1/reinstate"); w.Code != http.StatusNoContent {
 		t.Fatalf("reinstate after a seat freed: want 204, got %d: %s", w.Code, w.Body)
 	}
-	if role, err := mod.GetMemberRole(t.Context(), orgID, "mem_1"); err != nil || role != "member" {
-		t.Errorf("reinstated member role: want \"member\", got %q (err %v)", role, err)
+	if access, err := mod.GetMemberAccess(t.Context(), orgID, "mem_1"); err != nil || access.Role != "member" {
+		t.Errorf("reinstated member role: want \"member\", got %q (err %v)", access.Role, err)
 	}
 }
 

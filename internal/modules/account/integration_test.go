@@ -485,8 +485,8 @@ type stubExportOrgReader struct{ err error }
 func (stubExportOrgReader) GetOrganizationByID(context.Context, string) (*contracts.OrganizationInfo, error) {
 	return nil, errors.New("not implemented")
 }
-func (stubExportOrgReader) GetMemberRole(context.Context, string, string) (string, error) {
-	return "", nil
+func (stubExportOrgReader) GetMemberAccess(context.Context, string, string) (contracts.Access, error) {
+	return contracts.Access{}, nil
 }
 func (stubExportOrgReader) ListMemberAuthSubs(context.Context, string) ([]string, error) {
 	return nil, nil

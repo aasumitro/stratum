@@ -454,6 +454,7 @@ export interface UserOrganization {
   billing_status: string
   trial_end: string | null
   period_end: string | null
+  custom_roles: string[] | null
 }
 
 export interface UserResult {

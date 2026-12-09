@@ -33,11 +33,11 @@ func TestRemoveMember_LiveOwnerCheck_ClosesStaleCacheGap(t *testing.T) {
 		t.Fatalf("expected CANNOT_REMOVE_OWNER, got %v", err)
 	}
 
-	role, roleErr := mod.GetMemberRole(t.Context(), orgID, "owner_sub")
+	access, roleErr := mod.GetMemberAccess(t.Context(), orgID, "owner_sub")
 	if roleErr != nil {
 		t.Fatalf("owner membership should still exist: %v", roleErr)
 	}
-	if role != "owner" {
+	if role := access.Role; role != "owner" {
 		t.Fatalf("expected owner_sub to still be owner, got role %q", role)
 	}
 }

@@ -6979,7 +6979,7 @@ func TestIntegration_PreviewInvoice_Downgrade_IncludesOverage(t *testing.T) {
 			ID: wsID1, Slug: "test-ws", Name: "Test WS",
 			Status: "active", OwnerID: user,
 		})
-		c.Set("organization.role", contracts.RoleOwner)
+		middleware.SetAccess(c, contracts.Access{Role: contracts.RoleOwner, Capabilities: contracts.BuiltInCapabilities(contracts.RoleOwner)})
 		c.Next()
 	}
 	noopMW := func(c *gin.Context) { c.Next() }
@@ -7087,7 +7087,7 @@ func TestIntegration_PreviewInvoice_ScheduledNothingScheduled_OverageNil(t *test
 	authMW := func(c *gin.Context) { c.Set("auth.claims", middleware.Claims{Subject: user}); c.Next() }
 	orgMW := func(c *gin.Context) {
 		c.Set("organization.organization", contracts.OrganizationInfo{ID: wsID1, Status: "active", OwnerID: user})
-		c.Set("organization.role", contracts.RoleOwner)
+		middleware.SetAccess(c, contracts.Access{Role: contracts.RoleOwner, Capabilities: contracts.BuiltInCapabilities(contracts.RoleOwner)})
 		c.Next()
 	}
 	noopMW := func(c *gin.Context) { c.Next() }
@@ -7147,7 +7147,7 @@ func TestIntegration_PreviewInvoice_ScheduledPlanDowngrade_OverLimit_OveragePopu
 	authMW := func(c *gin.Context) { c.Set("auth.claims", middleware.Claims{Subject: user}); c.Next() }
 	orgMW := func(c *gin.Context) {
 		c.Set("organization.organization", contracts.OrganizationInfo{ID: wsID1, Status: "active", OwnerID: user})
-		c.Set("organization.role", contracts.RoleOwner)
+		middleware.SetAccess(c, contracts.Access{Role: contracts.RoleOwner, Capabilities: contracts.BuiltInCapabilities(contracts.RoleOwner)})
 		c.Next()
 	}
 	noopMW := func(c *gin.Context) { c.Next() }
@@ -7229,7 +7229,7 @@ func TestIntegration_PreviewInvoice_ScheduledPlanAndAddonCombined_OveragePopulat
 	authMW := func(c *gin.Context) { c.Set("auth.claims", middleware.Claims{Subject: user}); c.Next() }
 	orgMW := func(c *gin.Context) {
 		c.Set("organization.organization", contracts.OrganizationInfo{ID: wsID1, Status: "active", OwnerID: user})
-		c.Set("organization.role", contracts.RoleOwner)
+		middleware.SetAccess(c, contracts.Access{Role: contracts.RoleOwner, Capabilities: contracts.BuiltInCapabilities(contracts.RoleOwner)})
 		c.Next()
 	}
 	noopMW := func(c *gin.Context) { c.Next() }
@@ -7285,7 +7285,7 @@ func TestIntegration_DowngradeSubscription_ManualSelection(t *testing.T) {
 	authMW := func(c *gin.Context) { c.Set("auth.claims", middleware.Claims{Subject: user}); c.Next() }
 	orgMW := func(c *gin.Context) {
 		c.Set("organization.organization", contracts.OrganizationInfo{ID: wsID1, Status: "active", OwnerID: user})
-		c.Set("organization.role", contracts.RoleOwner)
+		middleware.SetAccess(c, contracts.Access{Role: contracts.RoleOwner, Capabilities: contracts.BuiltInCapabilities(contracts.RoleOwner)})
 		c.Next()
 	}
 	noopMW := func(c *gin.Context) { c.Next() }
@@ -7387,7 +7387,7 @@ func TestIntegration_DowngradeSubscription_AutoFill(t *testing.T) {
 	authMW := func(c *gin.Context) { c.Set("auth.claims", middleware.Claims{Subject: user}); c.Next() }
 	orgMW := func(c *gin.Context) {
 		c.Set("organization.organization", contracts.OrganizationInfo{ID: wsID1, Status: "active", OwnerID: user})
-		c.Set("organization.role", contracts.RoleOwner)
+		middleware.SetAccess(c, contracts.Access{Role: contracts.RoleOwner, Capabilities: contracts.BuiltInCapabilities(contracts.RoleOwner)})
 		c.Next()
 	}
 	noopMW := func(c *gin.Context) { c.Next() }
@@ -7450,7 +7450,7 @@ func TestIntegration_DowngradeSubscription_ResumeOnRetry(t *testing.T) {
 	authMW := func(c *gin.Context) { c.Set("auth.claims", middleware.Claims{Subject: user}); c.Next() }
 	orgMW := func(c *gin.Context) {
 		c.Set("organization.organization", contracts.OrganizationInfo{ID: wsID1, Status: "active", OwnerID: user})
-		c.Set("organization.role", contracts.RoleOwner)
+		middleware.SetAccess(c, contracts.Access{Role: contracts.RoleOwner, Capabilities: contracts.BuiltInCapabilities(contracts.RoleOwner)})
 		c.Next()
 	}
 	noopMW := func(c *gin.Context) { c.Next() }
@@ -7502,7 +7502,7 @@ func TestIntegration_DowngradeSubscription_ResumeOnRetry_AfterResolutionUnavaila
 	authMW := func(c *gin.Context) { c.Set("auth.claims", middleware.Claims{Subject: user}); c.Next() }
 	orgMW := func(c *gin.Context) {
 		c.Set("organization.organization", contracts.OrganizationInfo{ID: wsID1, Status: "active", OwnerID: user})
-		c.Set("organization.role", contracts.RoleOwner)
+		middleware.SetAccess(c, contracts.Access{Role: contracts.RoleOwner, Capabilities: contracts.BuiltInCapabilities(contracts.RoleOwner)})
 		c.Next()
 	}
 	noopMW := func(c *gin.Context) { c.Next() }
@@ -7728,7 +7728,7 @@ func TestIntegration_DowngradeSubscription_AddonLimit(t *testing.T) {
 	authMW := func(c *gin.Context) { c.Set("auth.claims", middleware.Claims{Subject: user}); c.Next() }
 	orgMW := func(c *gin.Context) {
 		c.Set("organization.organization", contracts.OrganizationInfo{ID: wsID1, Status: "active", OwnerID: user})
-		c.Set("organization.role", contracts.RoleOwner)
+		middleware.SetAccess(c, contracts.Access{Role: contracts.RoleOwner, Capabilities: contracts.BuiltInCapabilities(contracts.RoleOwner)})
 		c.Next()
 	}
 	noopMW := func(c *gin.Context) { c.Next() }
@@ -7845,7 +7845,7 @@ func TestIntegration_DowngradeSubscription_RealRLS_ActuallyRemovesMember(t *test
 	authMW := func(c *gin.Context) { c.Set("auth.claims", middleware.Claims{Subject: user}); c.Next() }
 	orgMW := func(c *gin.Context) {
 		c.Set("organization.organization", contracts.OrganizationInfo{ID: wsID1, Status: "active", OwnerID: user})
-		c.Set("organization.role", contracts.RoleOwner)
+		middleware.SetAccess(c, contracts.Access{Role: contracts.RoleOwner, Capabilities: contracts.BuiltInCapabilities(contracts.RoleOwner)})
 		c.Next()
 	}
 	noopMW := func(c *gin.Context) { c.Next() }
@@ -7960,7 +7960,7 @@ func TestIntegration_DowngradeSubscription_ConcurrentDoubleSubmit(t *testing.T) 
 	authMW := func(c *gin.Context) { c.Set("auth.claims", middleware.Claims{Subject: user}); c.Next() }
 	orgMW := func(c *gin.Context) {
 		c.Set("organization.organization", contracts.OrganizationInfo{ID: wsID1, Status: "active", OwnerID: user})
-		c.Set("organization.role", contracts.RoleOwner)
+		middleware.SetAccess(c, contracts.Access{Role: contracts.RoleOwner, Capabilities: contracts.BuiltInCapabilities(contracts.RoleOwner)})
 		c.Next()
 	}
 	noopMW := func(c *gin.Context) { c.Next() }

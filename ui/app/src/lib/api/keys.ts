@@ -33,6 +33,7 @@ export const queryKeys = {
     webhooks: (id: string) => ["organizations", id, "webhooks"] as const,
     webhookDeliveries: (id: string, webhookId: string) =>
       ["organizations", id, "webhooks", webhookId, "deliveries"] as const,
+    roles: (id: string) => ["organizations", id, "roles"] as const,
   },
   billing: {
     subscription: (wsId: string) => ["billing", wsId, "subscription"] as const,

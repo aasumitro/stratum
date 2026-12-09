@@ -16,6 +16,7 @@ import { OrganizationRequireMfaForm } from "@/features/organization/components/o
 import { OrganizationDangerZone } from "@/features/organization/components/organization-danger-zone"
 import { MembersTable } from "@/features/organization/components/members-table"
 import { RolesPermissionsDialog } from "@/features/organization/components/roles-permissions-dialog"
+import { RolesSection } from "@/features/organization/components/roles-section"
 import { WebhooksSectionPreview } from "@/features/organization/components/webhooks-section-preview"
 import { AuditLogSectionPreview } from "@/features/organization/components/audit-log-section-preview"
 import { OverlayPanel } from "@/components/shared/overlay-panel"
@@ -52,11 +53,11 @@ const AuditLogFilters = lazy(() =>
 )
 
 // Settings is one continuous page, composed of anchor-linked sections,
-// instead of separate routes/tabs: General, Members, Webhooks, Security,
-// Audit Log, Danger Zone. Each section is filtered by role before it
-// renders at all — absent, never shown locked — so Webhooks/Security/Audit
-// Log/Danger Zone simply aren't in the DOM below their role threshold,
-// there's no route left to guard directly.
+// instead of separate routes/tabs: General, Members, Roles, Webhooks,
+// Security, Audit Log, Danger Zone. Each section is filtered by permission before
+// it renders at all — absent, never shown locked — so Roles/Webhooks/
+// Security/Audit Log/Danger Zone simply aren't in the DOM for a caller who
+// cannot use them, there's no route left to guard directly.
 export function OrganizationSettingsPage() {
   const { t } = useTranslation()
   const { organizationId } = useParams({ strict: false }) as {
@@ -64,13 +65,16 @@ export function OrganizationSettingsPage() {
   }
   const { data: wsData } = useOrganization(organizationId)
   const {
-    role,
     isOwner,
-    isAdminUp,
     canManageMembers,
+    canViewInvitations,
+    canViewBilling,
+    canUploadLogo,
     canAccessWebhooks,
+    canCreateWebhooks,
     canAccessAuditLog,
     canAccessSecurity,
+    canManageRoles,
     isBillingBlocked,
   } = usePermissions()
   const organization = wsData?.data
@@ -135,6 +139,9 @@ export function OrganizationSettingsPage() {
   const anchorItems = [
     { id: "general", label: t("organization.settings.sections.general") },
     { id: "members", label: t("organization.settings.sections.members") },
+    ...(canManageRoles
+      ? [{ id: "roles", label: t("organization.settings.sections.roles") }]
+      : []),
     ...(canAccessWebhooks
       ? [
           {
@@ -183,7 +190,7 @@ export function OrganizationSettingsPage() {
           title={t("organization.settings.sections.general")}
           description={t("organization.settings.generalDescription")}
           docLinks={
-            isAdminUp && (
+            canUploadLogo && (
               <DocumentationLinks
                 labels={[t("organization.settings.docsGeneral2")]}
               />
@@ -191,7 +198,7 @@ export function OrganizationSettingsPage() {
           }
         >
           <div className="flex flex-col gap-6">
-            {isAdminUp && organization && (
+            {canUploadLogo && organization && (
               <OrganizationLogoForm organization={organization} />
             )}
             <OrganizationDetailsCard
@@ -217,7 +224,7 @@ export function OrganizationSettingsPage() {
             </div>
           }
           docLinks={
-            isAdminUp && (
+            canManageMembers && (
               <DocumentationLinks
                 labels={[
                   t("organization.settings.docsMembers1"),
@@ -242,9 +249,20 @@ export function OrganizationSettingsPage() {
               }}
             />
           ) : (
-            <MembersTable organizationId={organizationId} currentRole={role} />
+            <MembersTable
+              organizationId={organizationId}
+              canManageMembers={canManageMembers}
+              canViewInvitations={canViewInvitations}
+            />
           )}
         </SettingsSection>
+
+        {canManageRoles && (
+          <RolesSection
+            organizationId={organizationId}
+            titleBadge={billingDot}
+          />
+        )}
 
         {canAccessWebhooks && (
           <SettingsSection
@@ -271,6 +289,8 @@ export function OrganizationSettingsPage() {
             <WebhooksSectionPreview
               organizationId={organizationId}
               canAccessWebhooks={canAccessWebhooks}
+              canCreateWebhooks={canCreateWebhooks}
+              canViewBilling={canViewBilling}
               onViewAll={() => setPanel("webhooks")}
             />
           </SettingsSection>

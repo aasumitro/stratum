@@ -49,11 +49,11 @@ func NewHandlerEngineWithCaller(callerSub, ownerSub string) *gin.Engine {
 		c.Set("organization.organization", contracts.OrganizationInfo{
 			ID: "ws_01", Slug: "acme", Name: "Acme", Status: "active", OwnerID: ownerSub,
 		})
-		c.Set("organization.role", role)
+		middleware.SetAccess(c, contracts.Access{Role: role, Capabilities: contracts.BuiltInCapabilities(role)})
 		c.Next()
 	})
 	h := &handler{svc: nil}
-	ownerOnly := middleware.RequireRole(contracts.RoleOwner)
+	manageBilling := middleware.RequireCapability(contracts.CapBillingManage, "")
 	// GETs are member-visible; only mutations are owner-only — mirrors
 	// module.go's Register exactly so RBAC tests exercise the real wiring.
 	e.GET("/billing", h.getSubscription)
@@ -68,19 +68,19 @@ func NewHandlerEngineWithCaller(callerSub, ownerSub string) *gin.Engine {
 	e.GET("/billing/preview", h.previewInvoice)
 	e.GET("/billing/coupons", h.listEligibleCoupons)
 
-	e.PATCH("/billing/plan", ownerOnly, h.changePlan)
-	e.POST("/billing/downgrade/undo", ownerOnly, h.undoDowngrade)
-	e.POST("/billing/cancel", ownerOnly, h.cancelSubscription)
-	e.POST("/billing/cancel/undo", ownerOnly, h.undoCancellation)
-	e.POST("/billing/resume", ownerOnly, h.resumeSubscription)
-	e.POST("/billing/extend", ownerOnly, h.extendSubscription)
-	e.POST("/billing/activate", ownerOnly, h.activateTrialNow)
-	e.POST("/billing/invoices/:invoiceID/pay", ownerOnly, h.createPaymentLink)
-	e.POST("/billing/usage", ownerOnly, h.recordUsage)
-	e.POST("/billing/coupons/redeem", ownerOnly, h.redeemCoupon)
-	e.POST("/billing/addons", ownerOnly, h.attachAddon)
-	e.DELETE("/billing/addons/:addonID", ownerOnly, h.detachAddon)
-	e.POST("/billing/addons/:addonID/undo", ownerOnly, h.undoAddonQuantityChange)
+	e.PATCH("/billing/plan", manageBilling, h.changePlan)
+	e.POST("/billing/downgrade/undo", manageBilling, h.undoDowngrade)
+	e.POST("/billing/cancel", manageBilling, h.cancelSubscription)
+	e.POST("/billing/cancel/undo", manageBilling, h.undoCancellation)
+	e.POST("/billing/resume", manageBilling, h.resumeSubscription)
+	e.POST("/billing/extend", manageBilling, h.extendSubscription)
+	e.POST("/billing/activate", manageBilling, h.activateTrialNow)
+	e.POST("/billing/invoices/:invoiceID/pay", manageBilling, h.createPaymentLink)
+	e.POST("/billing/usage", manageBilling, h.recordUsage)
+	e.POST("/billing/coupons/redeem", manageBilling, h.redeemCoupon)
+	e.POST("/billing/addons", manageBilling, h.attachAddon)
+	e.DELETE("/billing/addons/:addonID", manageBilling, h.detachAddon)
+	e.POST("/billing/addons/:addonID/undo", manageBilling, h.undoAddonQuantityChange)
 	return e
 }
 
@@ -179,7 +179,7 @@ func NewWebhookModuleEngineWithOrgReader(
 			ID: organizationID, Slug: "test-ws", Name: "Test WS",
 			Status: "active", OwnerID: authSub,
 		})
-		c.Set("organization.role", contracts.RoleOwner)
+		middleware.SetAccess(c, contracts.Access{Role: contracts.RoleOwner, Capabilities: contracts.BuiltInCapabilities(contracts.RoleOwner)})
 		c.Next()
 	}
 	noopMW := func(c *gin.Context) { c.Next() }
@@ -211,7 +211,7 @@ func NewModuleEngine(pool *pgxpool.Pool, authSub, organizationID string, ref ...
 			ID: organizationID, Slug: "test-ws", Name: "Test WS",
 			Status: "active", OwnerID: authSub,
 		})
-		c.Set("organization.role", contracts.RoleOwner)
+		middleware.SetAccess(c, contracts.Access{Role: contracts.RoleOwner, Capabilities: contracts.BuiltInCapabilities(contracts.RoleOwner)})
 		c.Next()
 	}
 	noopMW := func(c *gin.Context) { c.Next() }
@@ -242,7 +242,7 @@ func NewModuleEngineWithRealRLS(pool *pgxpool.Pool, authSub, organizationID stri
 			ID: organizationID, Slug: "test-ws", Name: "Test WS",
 			Status: "active", OwnerID: authSub,
 		})
-		c.Set("organization.role", contracts.RoleOwner)
+		middleware.SetAccess(c, contracts.Access{Role: contracts.RoleOwner, Capabilities: contracts.BuiltInCapabilities(contracts.RoleOwner)})
 		c.Next()
 	}
 	noopMW := func(c *gin.Context) { c.Next() }

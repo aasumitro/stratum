@@ -12,12 +12,12 @@ import (
 )
 
 const (
-	orgCacheTTL        = 30 * time.Second
-	memberRoleCacheTTL = 10 * time.Second
+	orgCacheTTL          = 30 * time.Second
+	memberAccessCacheTTL = 10 * time.Second
 )
 
 // CachedOrganizationReader wraps a contracts.OrganizationReader with Redis
-// caching. Organization info is cached for 30s; member roles for 10s.
+// caching. Organization info is cached for 30s; member access for 10s.
 // Mutations (add/remove member, update organization) should call Invalidate.
 type CachedOrganizationReader struct {
 	inner contracts.OrganizationReader
@@ -57,22 +57,31 @@ func (c *CachedOrganizationReader) GetOrganizationByID(
 	return ws, nil
 }
 
-func (c *CachedOrganizationReader) GetMemberRole(
+func (c *CachedOrganizationReader) GetMemberAccess(
 	ctx context.Context, organizationID, authSub string,
-) (string, error) {
-	key := fmt.Sprintf("role:%s:%s", organizationID, authSub)
+) (contracts.Access, error) {
+	key := memberAccessKey(organizationID, authSub)
 
-	if role, err := c.ns.Get(ctx, key); err == nil {
-		return role, nil
+	if data, err := c.ns.Get(ctx, key); err == nil {
+		var access contracts.Access
+		if json.Unmarshal([]byte(data), &access) == nil && access.Resources != nil {
+			return access, nil
+		}
 	}
 
-	role, err := c.inner.GetMemberRole(ctx, organizationID, authSub)
+	access, err := c.inner.GetMemberAccess(ctx, organizationID, authSub)
 	if err != nil {
-		return "", fmt.Errorf("cache.GetMemberRole: %w", err)
+		return contracts.Access{}, fmt.Errorf("cache.GetMemberAccess: %w", err)
 	}
 
-	_ = c.ns.Set(ctx, key, role, memberRoleCacheTTL)
-	return role, nil
+	if b, err := json.Marshal(access); err == nil {
+		_ = c.ns.Set(ctx, key, string(b), memberAccessCacheTTL)
+	}
+	return access, nil
+}
+
+func memberAccessKey(organizationID, authSub string) string {
+	return fmt.Sprintf("access:%s:%s", organizationID, authSub)
 }
 
 // ListMemberAuthSubs passes through to the underlying reader — not cached (bulk list, no natural key).
@@ -121,11 +130,11 @@ func (c *CachedOrganizationReader) InvalidateOrganization(
 	_ = c.ns.Delete(ctx, fmt.Sprintf("org:%s", organizationID))
 }
 
-// InvalidateMemberRole clears the cached role for a specific member.
-func (c *CachedOrganizationReader) InvalidateMemberRole(
+// InvalidateMemberAccess clears the cached access of one member.
+func (c *CachedOrganizationReader) InvalidateMemberAccess(
 	ctx context.Context, organizationID, authSub string,
 ) {
-	_ = c.ns.Delete(ctx, fmt.Sprintf("role:%s:%s", organizationID, authSub))
+	_ = c.ns.Delete(ctx, memberAccessKey(organizationID, authSub))
 }
 
 // compile-time check

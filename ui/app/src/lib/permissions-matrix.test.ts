@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest"
-import { hasPermission, PERMISSION_MATRIX } from "./permissions-matrix"
-import type {
-  OrganizationRole,
-  PermissionAction,
-  PermissionFeature,
-} from "@/types/organization"
+import {
+  hasPermission,
+  PERMISSION_MATRIX,
+  type PermissionAction,
+  type PermissionFeature,
+} from "./permissions-matrix"
+import type { OrganizationRole } from "@/types/organization"
 
 const ROLE_ORDER: OrganizationRole[] = ["member", "admin", "owner"]
 

@@ -6,7 +6,14 @@ versioning follows [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
-**Upgrade:** run `make migrate-up` (migrations `000016`–`000027`) before starting the API or worker. `000016` first
+## [0.7.0] - 2026-12-09
+
+Custom roles with grants on the whole organization or on one webhook endpoint, require-MFA per organization, recorded
+terms and privacy acceptance, operator changes and search in the audit logs, a daily email digest, cancellation offers,
+a grace period and pending payments in billing, an off-host WORM copy of the audit log, per-operator broker and Redis
+logins, and the Playwright suite in CI.
+
+**Upgrade:** run `make migrate-up` (migrations `000015`–`000028`) before starting the API or worker. `000016` first
 reconciles owner memberships to `organizations.owner_id` (the `owner_id` member becomes the one active owner, any other
 owner membership becomes admin; an organization whose `owner_id` has no membership is left as it is), then adds the index.
 Stop the API and the worker, migrate, then start both from this release, and upgrade Studio with them: no mixed pair is
@@ -15,10 +22,11 @@ older API records the payment without ending grace). An older worker beside this
 a payment in progress, and its relay drops `billing.subscription.resume-covered`, whose queue only this release's worker
 declares, so a Resume a coupon covers in full would not finish. An older Studio's Void does not know a payment in
 progress, and its past-due watchlist and currency guard leave out `grace`. To roll back, stop the API and the worker,
-run `000027`'s down migration, then start the older binaries: this release reads `grace_until`, which the down drops,
-and an older worker never ends `grace`. The Stripe webhook endpoint must send
-`checkout.session.async_payment_succeeded` and `checkout.session.async_payment_failed`: a checkout completed unpaid now
-waits up to 14 days for one of them.
+run the down migrations of `000028` (it drops every custom role and grant) and then `000027`, then start the older
+binaries and the older Studio: this release reads `grace_until`, which the down drops, an older worker never ends
+`grace`, and this release's Studio reads the custom-role tables in its support view. The Stripe
+webhook endpoint must send `checkout.session.async_payment_succeeded` and `checkout.session.async_payment_failed`: a
+checkout completed unpaid now waits up to 14 days for one of them.
 
 ### Added
 
@@ -103,9 +111,22 @@ waits up to 14 days for one of them.
   renewal payment still on its way, which reactivates the subscription when it lands. A processing payment counts for 14 days
   after its checkout was created. `checkout.session.async_payment_failed` closes its checkout. The web app shows
   "Payment processing" instead of Pay.
+- Organization: custom roles. The owner names a role, picks 1–4 capabilities from `auditLog.view`, `billing.view`,
+  `webhooks.view` and `webhooks.manage`, and grants it to members, on the whole organization or on one webhook
+  endpoint (Settings → Roles; `GET|POST /organizations/:id/roles`, `PATCH|DELETE .../roles/:roleID`,
+  `POST .../roles/:roleID/grants`, `DELETE .../grants/:grantID`; writes need MFA step-up). A custom role only adds to
+  the member's built-in role, and owner-only powers can never be granted. A grant on one endpoint opens that
+  endpoint alone: `GET /webhooks` lists only the endpoints the caller may view, and creating an endpoint still needs
+  an organization-wide `webhooks.manage`. Up to 10 roles per organization. Every role and grant change is in the audit
+  log. `GET /organizations/:id` returns the caller's `access`, the data export lists each membership's
+  `custom_roles`, and Studio's support view shows them. Migration `000028`; built-in roles keep exactly their access.
+  The owner holds no grants: a transfer of ownership deletes the new owner's.
 
 ### Changed
 
+- Organization: audit rows name what a webhook endpoint request or a member removal touched: a new endpoint's `id` in
+  `metadata.after`; the endpoint's `id` (with a retried delivery's `delivery_id`) or the member's `auth_sub` in
+  `metadata.before`. A custom-role grantee may act on single endpoints, and either delete can end grants.
 - Studio: requeue and purge need the operator's own RabbitMQ login. A login whose name differs from the database login,
   or that has the `administrator` tag, is refused; the audit row of a queue action names the broker login
   (`broker_user`). **Upgrade:** create each operator's broker login (`docs/12-operations.md` "Operator access") before

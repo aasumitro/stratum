@@ -63,7 +63,8 @@ export function WebhooksPanel({
 }: WebhooksPanelProps) {
   const { t } = useTranslation()
   const navigate = useNavigate()
-  const { canAccessWebhooks } = usePermissions()
+  const { canAccessWebhooks, canCreateWebhooks, canViewBilling, can } =
+    usePermissions()
 
   const { state, hasWebhooksFeature, endpoints } = useWebhooksContentState(
     organizationId,
@@ -79,6 +80,7 @@ export function WebhooksPanel({
   const [deleteTarget, setDeleteTarget] = useState<WebhookEndpoint | null>(null)
 
   const viewDetail = endpoints.find((e) => e.id === webhookId) || null
+  const canManageDetail = !!viewDetail && can("webhooks.manage", viewDetail.id)
 
   // Base UI's outside-press dismiss for a nested Popover doesn't stop the
   // triggering click from also reaching whatever is underneath it
@@ -139,14 +141,18 @@ export function WebhooksPanel({
                   reason="plan"
                   title={t("organization.webhooks.upgradeTitle")}
                   description={t("organization.webhooks.upgradeDescription")}
-                  cta={{
-                    label: t("organization.webhooks.upgradeCta"),
-                    onClick: () =>
-                      void navigate({
-                        to: "/organization/$organizationId/billing",
-                        params: { organizationId },
-                      }),
-                  }}
+                  cta={
+                    canViewBilling
+                      ? {
+                          label: t("organization.webhooks.upgradeCta"),
+                          onClick: () =>
+                            void navigate({
+                              to: "/organization/$organizationId/billing",
+                              params: { organizationId },
+                            }),
+                        }
+                      : undefined
+                  }
                 />
               </div>
             ) : viewDetail ? (
@@ -168,116 +174,125 @@ export function WebhooksPanel({
                       </h3>
                     </div>
                   </div>
-                  <div className="flex shrink-0 items-center gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="h-8 gap-1.5"
-                      onClick={() => setEditing(viewDetail)}
-                    >
-                      <IconEdit className="size-3.5" />
-                      <span className="hidden sm:inline">
-                        {t("organization.webhooks.edit")}
-                      </span>
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="h-8 gap-1.5"
-                      onClick={() => setRotating(viewDetail.id)}
-                    >
-                      <IconKey className="size-3.5" />
-                      <span className="hidden sm:inline">
-                        {t("organization.webhooks.rotateSecret")}
-                      </span>
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="h-8 gap-1.5"
-                      onClick={() => handleTestEvent(viewDetail.id)}
-                      disabled={sendingTest}
-                    >
-                      <IconSend className="size-3.5" />
-                      <span className="hidden sm:inline">
-                        {t("organization.webhooks.sendTestEvent")}
-                      </span>
-                    </Button>
-                    <Popover
-                      open={!!deleteTarget}
-                      onOpenChange={(open) => !open && setDeleteTarget(null)}
-                    >
-                      <PopoverTrigger
-                        render={
-                          <Button
-                            variant="destructive"
-                            size="sm"
-                            className="h-8 gap-1.5"
-                            onClick={() => setDeleteTarget(viewDetail)}
-                          />
-                        }
+                  {canManageDetail && (
+                    <div className="flex shrink-0 items-center gap-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="h-8 gap-1.5"
+                        onClick={() => setEditing(viewDetail)}
                       >
-                        <IconTrash className="size-3.5" />
+                        <IconEdit className="size-3.5" />
                         <span className="hidden sm:inline">
-                          {t("organization.webhooks.delete")}
+                          {t("organization.webhooks.edit")}
                         </span>
-                      </PopoverTrigger>
-                      <PopoverContent align="end">
-                        <PopoverHeader>
-                          <PopoverTitle>
-                            {t("organization.webhooks.deleteTitle")}
-                          </PopoverTitle>
-                          <PopoverDescription>
-                            {t("organization.webhooks.deleteDescription")}
-                          </PopoverDescription>
-                        </PopoverHeader>
-                        <div className="flex justify-end gap-2">
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => setDeleteTarget(null)}
-                          >
-                            {t("common.cancel")}
-                          </Button>
-                          <Button
-                            variant="destructive"
-                            size="sm"
-                            disabled={deleting}
-                            onClick={() =>
-                              deleteTarget &&
-                              deleteWebhook(deleteTarget.id, {
-                                onSuccess: () => {
-                                  setDeleteTarget(null)
-                                  if (viewDetail?.id === deleteTarget.id) {
-                                    onWebhookIdChange?.(undefined)
-                                  }
-                                },
-                              })
-                            }
-                          >
-                            {deleting && (
-                              <IconLoader2
-                                data-icon="inline-start"
-                                className="animate-spin"
-                              />
-                            )}
-                            {t("common.delete")}
-                          </Button>
-                        </div>
-                      </PopoverContent>
-                    </Popover>
-                  </div>
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="h-8 gap-1.5"
+                        onClick={() => setRotating(viewDetail.id)}
+                      >
+                        <IconKey className="size-3.5" />
+                        <span className="hidden sm:inline">
+                          {t("organization.webhooks.rotateSecret")}
+                        </span>
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="h-8 gap-1.5"
+                        onClick={() => handleTestEvent(viewDetail.id)}
+                        disabled={sendingTest}
+                      >
+                        <IconSend className="size-3.5" />
+                        <span className="hidden sm:inline">
+                          {t("organization.webhooks.sendTestEvent")}
+                        </span>
+                      </Button>
+                      <Popover
+                        open={!!deleteTarget}
+                        onOpenChange={(open) => !open && setDeleteTarget(null)}
+                      >
+                        <PopoverTrigger
+                          render={
+                            <Button
+                              variant="destructive"
+                              size="sm"
+                              className="h-8 gap-1.5"
+                              onClick={() => setDeleteTarget(viewDetail)}
+                            />
+                          }
+                        >
+                          <IconTrash className="size-3.5" />
+                          <span className="hidden sm:inline">
+                            {t("organization.webhooks.delete")}
+                          </span>
+                        </PopoverTrigger>
+                        <PopoverContent align="end">
+                          <PopoverHeader>
+                            <PopoverTitle>
+                              {t("organization.webhooks.deleteTitle")}
+                            </PopoverTitle>
+                            <PopoverDescription>
+                              {t("organization.webhooks.deleteDescription")}
+                            </PopoverDescription>
+                          </PopoverHeader>
+                          <div className="flex justify-end gap-2">
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => setDeleteTarget(null)}
+                            >
+                              {t("common.cancel")}
+                            </Button>
+                            <Button
+                              variant="destructive"
+                              size="sm"
+                              disabled={deleting}
+                              onClick={() =>
+                                deleteTarget &&
+                                deleteWebhook(deleteTarget.id, {
+                                  onSuccess: () => {
+                                    setDeleteTarget(null)
+                                    if (viewDetail?.id === deleteTarget.id) {
+                                      onWebhookIdChange?.(undefined)
+                                    }
+                                  },
+                                })
+                              }
+                            >
+                              {deleting && (
+                                <IconLoader2
+                                  data-icon="inline-start"
+                                  className="animate-spin"
+                                />
+                              )}
+                              {t("common.delete")}
+                            </Button>
+                          </div>
+                        </PopoverContent>
+                      </Popover>
+                    </div>
+                  )}
                 </div>
                 <div className="flex-1 overflow-y-auto px-4 py-4 md:p-6">
                   <WebhookDeliveriesPanel
                     organizationId={organizationId}
                     endpoint={viewDetail}
+                    canManage={canManageDetail}
                   />
                 </div>
               </div>
             ) : (
               <div className="grid grid-cols-1 gap-3 p-4 sm:grid-cols-2 md:grid-cols-3 md:p-6 2xl:grid-cols-4">
-                {hasWebhooksFeature && (
+                {endpoints.length === 0 &&
+                  !(hasWebhooksFeature && canCreateWebhooks) && (
+                    <p className="col-span-full py-8 text-center text-sm text-muted-foreground">
+                      {t("organization.webhooks.noEndpoints")}
+                    </p>
+                  )}
+                {hasWebhooksFeature && canCreateWebhooks && (
                   <button
                     type="button"
                     onClick={() => setAddOpen(true)}

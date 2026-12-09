@@ -47,7 +47,7 @@ export function SidebarSetupCards({
   const { data: membersData } = useOrganizationMembers(organizationId)
   const { data: webhooksData } = useWebhooks(
     organizationId,
-    perms.canAccessWebhooks
+    perms.canCreateWebhooks
   )
   const subscription = subscriptionData?.data
   const trialDays = daysLeft(subscription?.trial_end)
@@ -75,7 +75,7 @@ export function SidebarSetupCards({
           },
         ]
       : []),
-    ...(perms.canAccessWebhooks && hasWebhooksFeature
+    ...(perms.canCreateWebhooks && hasWebhooksFeature
       ? [
           {
             key: "webhook",

@@ -77,6 +77,8 @@ type organizationView struct {
 	JoinedAt  time.Time `json:"joined_at"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
+	// CustomRoles is filled by listMembershipsForExport only.
+	CustomRoles []string `json:"-"`
 }
 
 // insertOrganization takes the id from the caller rather than letting the
@@ -150,7 +152,11 @@ func (r *repository) findOrganizationsByMember(ctx context.Context, q db.Querier
 // drop membership history for an organization that was later deleted.
 func (r *repository) listMembershipsForExport(ctx context.Context, q db.Querier, authSub string) ([]organizationView, error) {
 	rows, err := q.Query(ctx, `
-		SELECT t.id, t.slug, t.name, t.status, t.owner_id, m.role, m.joined_at, t.created_at, t.updated_at
+		SELECT t.id, t.slug, t.name, t.status, t.owner_id, m.role, m.joined_at, t.created_at, t.updated_at,
+		       COALESCE((SELECT array_agg(DISTINCT r.name ORDER BY r.name)
+		                 FROM organization.role_grants g
+		                 JOIN organization.roles r ON r.organization_id = g.organization_id AND r.id = g.role_id
+		                 WHERE g.organization_id = m.organization_id AND g.auth_sub = m.auth_sub), '{}')
 		FROM organization.organizations t
 		JOIN organization.memberships m ON m.organization_id = t.id
 		WHERE m.auth_sub = $1
@@ -167,7 +173,7 @@ func (r *repository) listMembershipsForExport(ctx context.Context, q db.Querier,
 		var w organizationView
 		if err := rows.Scan(
 			&w.ID, &w.Slug, &w.Name, &w.Status, &w.OwnerID,
-			&w.Role, &w.JoinedAt, &w.CreatedAt, &w.UpdatedAt,
+			&w.Role, &w.JoinedAt, &w.CreatedAt, &w.UpdatedAt, &w.CustomRoles,
 		); err != nil {
 			return nil, fmt.Errorf("organization.listMembershipsForExport: scan: %w", err)
 		}

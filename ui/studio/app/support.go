@@ -21,16 +21,17 @@ type UserResult struct {
 }
 
 type UserOrganization struct {
-	ID            string  `json:"id"`
-	Name          string  `json:"name"`
-	Slug          string  `json:"slug"`
-	Status        string  `json:"status"`
-	Role          string  `json:"role"`
-	Plan          string  `json:"plan"`
-	PlanName      string  `json:"plan_name"`
-	BillingStatus string  `json:"billing_status"`
-	TrialEnd      *string `json:"trial_end"`
-	PeriodEnd     *string `json:"period_end"`
+	ID            string   `json:"id"`
+	Name          string   `json:"name"`
+	Slug          string   `json:"slug"`
+	Status        string   `json:"status"`
+	Role          string   `json:"role"`
+	Plan          string   `json:"plan"`
+	PlanName      string   `json:"plan_name"`
+	BillingStatus string   `json:"billing_status"`
+	TrialEnd      *string  `json:"trial_end"`
+	PeriodEnd     *string  `json:"period_end"`
+	CustomRoles   []string `json:"custom_roles"`
 }
 
 type UserInvoice struct {
@@ -156,6 +157,7 @@ func (s *SupportService) GetUserDetail(projectID, authSub string) (UserDetail, e
 					Plan:          o.Plan,
 					PlanName:      o.PlanName,
 					BillingStatus: o.BillingStatus,
+					CustomRoles:   o.CustomRoles,
 				}
 				if o.TrialEnd != nil {
 					ts := o.TrialEnd.Format(time.RFC3339)

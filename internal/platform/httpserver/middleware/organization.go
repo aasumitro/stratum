@@ -88,7 +88,7 @@ func NewOrganizationMiddleware(reader contracts.OrganizationReader) gin.HandlerF
 			return
 		}
 
-		role, err := reader.GetMemberRole(c.Request.Context(), organizationID, claims.Subject)
+		access, err := reader.GetMemberAccess(c.Request.Context(), organizationID, claims.Subject)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			response.LogInternal(c, "MEMBERSHIP_UNAVAILABLE", err)
 			response.Error("MEMBERSHIP_UNAVAILABLE", "could not verify your membership of this organization, try again").
@@ -96,7 +96,7 @@ func NewOrganizationMiddleware(reader contracts.OrganizationReader) gin.HandlerF
 			c.Abort()
 			return
 		}
-		if err != nil || role == "" {
+		if err != nil || access.Role == "" {
 			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "not a member of this organization"})
 			return
 		}
@@ -116,7 +116,7 @@ func NewOrganizationMiddleware(reader contracts.OrganizationReader) gin.HandlerF
 		}
 
 		c.Set(organizationContextKey, *ws)
-		c.Set(memberRoleContextKey, role)
+		SetAccess(c, access)
 		// Bind the request's database scope to this authorization decision:
 		// db.WithOrgTx refuses to scope a transaction to any other
 		// organization for the rest of the request.

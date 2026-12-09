@@ -77,6 +77,8 @@ function DetailField({
 interface Props {
   organizationId: string
   endpoint: WebhookEndpoint
+  // Whether the caller may retry deliveries: webhooks.manage on this endpoint.
+  canManage: boolean
 }
 
 // Filterable delivery history, attempt timeline (from attempts_log),
@@ -84,7 +86,11 @@ interface Props {
 // The original outbound payload isn't retained server-side, so the Request
 // tab shows the same reconstructed minimal envelope a retry actually sends,
 // not a stored original.
-export function WebhookDeliveriesPanel({ organizationId, endpoint }: Props) {
+export function WebhookDeliveriesPanel({
+  organizationId,
+  endpoint,
+  canManage,
+}: Props) {
   const { t } = useTranslation()
   const [filter, setFilter] = useState<WebhookDeliveryFilter>({})
   const [cursor, setCursor] = useState<string | undefined>(undefined)
@@ -165,6 +171,7 @@ export function WebhookDeliveriesPanel({ organizationId, endpoint }: Props) {
       header: "",
       hideOnMobile: true,
       cell: (d) =>
+        canManage &&
         d.status === "failed" && (
           <Button
             size="sm"
@@ -212,19 +219,24 @@ export function WebhookDeliveriesPanel({ organizationId, endpoint }: Props) {
           </SelectContent>
         </Select>
 
-        <div className="ml-auto">
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={retryingAll}
-            onClick={() => retryAll()}
-          >
-            {retryingAll && (
-              <IconLoader2 data-icon="inline-start" className="animate-spin" />
-            )}
-            {t("organization.webhooks.retryAllFailed")}
-          </Button>
-        </div>
+        {canManage && (
+          <div className="ml-auto">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={retryingAll}
+              onClick={() => retryAll()}
+            >
+              {retryingAll && (
+                <IconLoader2
+                  data-icon="inline-start"
+                  className="animate-spin"
+                />
+              )}
+              {t("organization.webhooks.retryAllFailed")}
+            </Button>
+          </div>
+        )}
       </FilterBar>
 
       <DataTable

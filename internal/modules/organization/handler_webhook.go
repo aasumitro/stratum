@@ -3,12 +3,15 @@ package organization
 import (
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/aasumitro/stratum/internal/contracts"
+	"github.com/aasumitro/stratum/internal/platform/audit"
 	"github.com/aasumitro/stratum/internal/platform/httpserver/middleware"
 	"github.com/aasumitro/stratum/internal/platform/httpserver/request"
 	"github.com/aasumitro/stratum/internal/platform/httpserver/response"
@@ -59,7 +62,7 @@ type createWebhookRequest struct {
 
 // createWebhook godoc
 // @Summary      Create a webhook endpoint
-// @Description  Owner only. The signing secret is returned once, in this response only — it is never re-fetchable.
+// @Description  Owner, or a custom role holding webhooks.manage on the whole organization. The signing secret is returned once, in this response only — it is never re-fetchable.
 // @Tags         organization
 // @Accept       json
 // @Produce      json
@@ -68,7 +71,7 @@ type createWebhookRequest struct {
 // @Param        body            body      createWebhookRequest  true  "Webhook fields"
 // @Success      201             {object}  response.Payload{data=object{id=string,url=string,enabled=boolean,subscribed_events=[]string,secret=string,created_at=string,updated_at=string}}
 // @Failure      422             {object}  response.Payload  "validation failed"
-// @Failure      403             {object}  response.Payload  "owner role required"
+// @Failure      403             {object}  response.Payload  "webhooks.manage on the organization required"
 // @Failure      401             {object}  response.Payload  "missing/invalid auth token"
 // @Router       /organizations/{organizationID}/webhooks [post]
 func (h *handler) createWebhook(c *gin.Context) {
@@ -87,6 +90,7 @@ func (h *handler) createWebhook(c *gin.Context) {
 
 	// Return secret only once on creation — it is not stored retrievably.
 	out := toSafeEndpoint(*rec, nil)
+	audit.SetAfter(c, map[string]any{"id": out.ID})
 	response.Success(gin.H{
 		"id": out.ID, "url": out.URL, "enabled": out.Enabled, "subscribed_events": out.SubscribedEvents,
 		"secret": secret, "created_at": out.CreatedAt, "updated_at": out.UpdatedAt,
@@ -95,22 +99,35 @@ func (h *handler) createWebhook(c *gin.Context) {
 
 // listWebhooks godoc
 // @Summary      List webhook endpoints
-// @Description  Owner only. Includes 24h delivery health per endpoint.
+// @Description  Every endpoint for a caller who may view webhooks organization-wide; only the
+// @Description  granted endpoints for a caller whose custom role covers single endpoints.
+// @Description  Includes 24h delivery health per endpoint.
 // @Tags         organization
 // @Produce      json
 // @Security     BearerAuth
 // @Param        organizationID  path      string  true  "Organization ID"
 // @Success      200             {object}  response.Payload{data=[]safeEndpoint}
-// @Failure      403             {object}  response.Payload  "owner role required"
+// @Failure      403             {object}  response.Payload  "no webhooks.view on the organization or any endpoint"
 // @Failure      401             {object}  response.Payload  "missing/invalid auth token"
 // @Router       /organizations/{organizationID}/webhooks [get]
 func (h *handler) listWebhooks(c *gin.Context) {
 	ws, _ := middleware.OrganizationFromContext(c)
+	access, _ := middleware.AccessFromContext(c)
+	everyEndpoint := access.Can(contracts.CapWebhooksView, "")
+	if !everyEndpoint && !viewsAnyEndpoint(access) {
+		middleware.AbortInsufficientPermissions(c)
+		return
+	}
 
 	recs, err := h.svc.listWebhookEndpoints(c.Request.Context(), ws.ID)
 	if err != nil {
 		response.FromError(c, err)
 		return
+	}
+	if !everyEndpoint {
+		recs = slices.DeleteFunc(recs, func(r webhookEndpointRecord) bool {
+			return !access.Can(contracts.CapWebhooksView, r.ID)
+		})
 	}
 
 	var healthByEndpoint map[string]webhookHealth
@@ -139,6 +156,16 @@ func (h *handler) listWebhooks(c *gin.Context) {
 	response.Success(out).JSON(c, http.StatusOK)
 }
 
+// viewsAnyEndpoint reports a custom-role grant of webhooks.view on at least one endpoint.
+func viewsAnyEndpoint(access contracts.Access) bool {
+	for _, held := range access.Resources {
+		if slices.Contains(held, contracts.CapWebhooksView) {
+			return true
+		}
+	}
+	return false
+}
+
 type updateWebhookRequest struct {
 	URL              string   `json:"url" binding:"required,url"`
 	Enabled          bool     `json:"enabled"`
@@ -147,7 +174,7 @@ type updateWebhookRequest struct {
 
 // updateWebhook godoc
 // @Summary      Update a webhook endpoint
-// @Description  Owner only.
+// @Description  Owner, or a custom role holding webhooks.manage on this endpoint.
 // @Tags         organization
 // @Accept       json
 // @Produce      json
@@ -157,12 +184,13 @@ type updateWebhookRequest struct {
 // @Param        body            body      updateWebhookRequest  true  "Webhook fields"
 // @Success      200             {object}  response.Payload{data=safeEndpoint}
 // @Failure      422             {object}  response.Payload  "validation failed"
-// @Failure      403             {object}  response.Payload  "owner role required"
+// @Failure      403             {object}  response.Payload  "webhooks.manage on this endpoint required"
 // @Failure      401             {object}  response.Payload  "missing/invalid auth token"
 // @Router       /organizations/{organizationID}/webhooks/{webhookID} [patch]
 func (h *handler) updateWebhook(c *gin.Context) {
 	ws, _ := middleware.OrganizationFromContext(c)
 	webhookID := c.Param("webhookID")
+	audit.SetBefore(c, map[string]any{"id": webhookID})
 
 	var req updateWebhookRequest
 	if !request.Bind(c, &req) {
@@ -180,19 +208,20 @@ func (h *handler) updateWebhook(c *gin.Context) {
 
 // rotateWebhookSecret godoc
 // @Summary      Rotate a webhook's signing secret
-// @Description  Owner only. The new secret is returned once, in this response only.
+// @Description  Owner, or a custom role holding webhooks.manage on this endpoint. The new secret is returned once, in this response only.
 // @Tags         organization
 // @Produce      json
 // @Security     BearerAuth
 // @Param        organizationID  path      string  true  "Organization ID"
 // @Param        webhookID       path      string  true  "Webhook ID"
 // @Success      200             {object}  response.Payload{data=object{id=string,secret=string,secret_rotation_expires_at=string}}
-// @Failure      403             {object}  response.Payload  "owner role required"
+// @Failure      403             {object}  response.Payload  "webhooks.manage on this endpoint required"
 // @Failure      401             {object}  response.Payload  "missing/invalid auth token"
 // @Router       /organizations/{organizationID}/webhooks/{webhookID}/rotate-secret [post]
 func (h *handler) rotateWebhookSecret(c *gin.Context) {
 	ws, _ := middleware.OrganizationFromContext(c)
 	webhookID := c.Param("webhookID")
+	audit.SetBefore(c, map[string]any{"id": webhookID})
 	// Semantic audit label so a secret rotation is findable by intent, not
 	// just as a bare POST to the rotate-secret route.
 	c.Set("audit.action", "webhook.secret_rotated")
@@ -211,19 +240,20 @@ func (h *handler) rotateWebhookSecret(c *gin.Context) {
 
 // sendWebhookTestEvent godoc
 // @Summary      Send a test event
-// @Description  Owner only. Fires a synthetic delivery to verify the endpoint is reachable and correctly signed.
+// @Description  Owner, or a custom role holding webhooks.manage on this endpoint. Fires a synthetic delivery to verify the endpoint is reachable and correctly signed.
 // @Tags         organization
 // @Produce      json
 // @Security     BearerAuth
 // @Param        organizationID  path      string  true  "Organization ID"
 // @Param        webhookID       path      string  true  "Webhook ID"
 // @Success      200             {object}  response.Payload{data=object{success=boolean,delivery=webhookDeliveryRecord}}
-// @Failure      403             {object}  response.Payload  "owner role required"
+// @Failure      403             {object}  response.Payload  "webhooks.manage on this endpoint required"
 // @Failure      401             {object}  response.Payload  "missing/invalid auth token"
 // @Router       /organizations/{organizationID}/webhooks/{webhookID}/test-event [post]
 func (h *handler) sendWebhookTestEvent(c *gin.Context) {
 	ws, _ := middleware.OrganizationFromContext(c)
 	webhookID := c.Param("webhookID")
+	audit.SetBefore(c, map[string]any{"id": webhookID})
 
 	del, success, err := h.svc.sendTestEvent(c.Request.Context(), ws.ID, webhookID)
 	if err != nil {
@@ -235,19 +265,20 @@ func (h *handler) sendWebhookTestEvent(c *gin.Context) {
 
 // deleteWebhook godoc
 // @Summary      Delete a webhook endpoint
-// @Description  Owner only.
+// @Description  Owner, or a custom role holding webhooks.manage on this endpoint.
 // @Tags         organization
 // @Security     BearerAuth
 // @Param        organizationID  path  string  true  "Organization ID"
 // @Param        webhookID       path  string  true  "Webhook ID"
 // @Success      204             "no content"
-// @Failure      403             {object}  response.Payload  "owner role required"
+// @Failure      403             {object}  response.Payload  "webhooks.manage on this endpoint required"
 // @Failure      404             {object}  response.Payload  "webhook not found"
 // @Failure      401             {object}  response.Payload  "missing/invalid auth token"
 // @Router       /organizations/{organizationID}/webhooks/{webhookID} [delete]
 func (h *handler) deleteWebhook(c *gin.Context) {
 	ws, _ := middleware.OrganizationFromContext(c)
 	webhookID := c.Param("webhookID")
+	audit.SetBefore(c, map[string]any{"id": webhookID})
 
 	if err := h.svc.deleteWebhookEndpoint(c.Request.Context(), ws.ID, webhookID); err != nil {
 		response.FromError(c, err)
@@ -258,7 +289,7 @@ func (h *handler) deleteWebhook(c *gin.Context) {
 
 // listWebhookDeliveries godoc
 // @Summary      List webhook deliveries
-// @Description  Cursor-paginated delivery attempts for an endpoint, optionally filtered. Owner only.
+// @Description  Cursor-paginated delivery attempts for an endpoint, optionally filtered. Owner, or a custom role holding webhooks.view on this endpoint.
 // @Tags         organization
 // @Produce      json
 // @Security     BearerAuth
@@ -271,7 +302,7 @@ func (h *handler) deleteWebhook(c *gin.Context) {
 // @Param        since           query     string  false  "RFC3339 lower bound on created_at"
 // @Success      200             {object}  response.Payload{data=[]webhookDeliveryRecord}
 // @Failure      404             {object}  response.Payload  "webhook not found"
-// @Failure      403             {object}  response.Payload  "owner role required"
+// @Failure      403             {object}  response.Payload  "webhooks.view on this endpoint required"
 // @Failure      401             {object}  response.Payload  "missing/invalid auth token"
 // @Router       /organizations/{organizationID}/webhooks/{webhookID}/deliveries [get]
 func (h *handler) listWebhookDeliveries(c *gin.Context) {
@@ -319,7 +350,7 @@ func (h *handler) listWebhookDeliveries(c *gin.Context) {
 // @Param        webhookID       path  string  true  "Webhook ID"
 // @Param        deliveryID      path  string  true  "Delivery ID"
 // @Success      204             "no content"
-// @Failure      403             {object}  response.Payload  "owner role required"
+// @Failure      403             {object}  response.Payload  "webhooks.manage on this endpoint required"
 // @Failure      404             {object}  response.Payload  "webhook not found"
 // @Failure      401             {object}  response.Payload  "missing/invalid auth token"
 // @Router       /organizations/{organizationID}/webhooks/{webhookID}/deliveries/{deliveryID}/retry [post]
@@ -327,6 +358,7 @@ func (h *handler) retryWebhookDelivery(c *gin.Context) {
 	ws, _ := middleware.OrganizationFromContext(c)
 	webhookID := c.Param("webhookID")
 	deliveryID := c.Param("deliveryID")
+	audit.SetBefore(c, map[string]any{"id": webhookID, "delivery_id": deliveryID})
 
 	if err := h.svc.retryWebhookDelivery(c.Request.Context(), ws.ID, webhookID, deliveryID); err != nil {
 		response.FromError(c, err)
@@ -344,13 +376,14 @@ func (h *handler) retryWebhookDelivery(c *gin.Context) {
 // @Param        organizationID  path      string  true  "Organization ID"
 // @Param        webhookID       path      string  true  "Webhook ID"
 // @Success      200             {object}  response.Payload{data=object{retried=integer}}
-// @Failure      403             {object}  response.Payload  "owner role required"
+// @Failure      403             {object}  response.Payload  "webhooks.manage on this endpoint required"
 // @Failure      404             {object}  response.Payload  "webhook not found"
 // @Failure      401             {object}  response.Payload  "missing/invalid auth token"
 // @Router       /organizations/{organizationID}/webhooks/{webhookID}/deliveries/retry-failed [post]
 func (h *handler) retryAllFailedWebhookDeliveries(c *gin.Context) {
 	ws, _ := middleware.OrganizationFromContext(c)
 	webhookID := c.Param("webhookID")
+	audit.SetBefore(c, map[string]any{"id": webhookID})
 
 	count, err := h.svc.retryAllFailedWebhookDeliveries(c.Request.Context(), ws.ID, webhookID)
 	if err != nil {

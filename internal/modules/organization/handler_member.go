@@ -10,6 +10,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/aasumitro/stratum/internal/contracts"
+	"github.com/aasumitro/stratum/internal/platform/audit"
 	"github.com/aasumitro/stratum/internal/platform/httpserver/middleware"
 	"github.com/aasumitro/stratum/internal/platform/httpserver/reqctx"
 	"github.com/aasumitro/stratum/internal/platform/httpserver/request"
@@ -29,9 +30,9 @@ import (
 // @Router       /organizations/{organizationID}/members [get]
 func (h *handler) listMembers(c *gin.Context) {
 	ws, _ := middleware.OrganizationFromContext(c)
-	role, _ := middleware.MemberRoleFromContext(c)
+	access, _ := middleware.AccessFromContext(c)
 
-	members, err := h.svc.listMembers(c.Request.Context(), ws.ID, role == contracts.RoleOwner || role == contracts.RoleAdmin)
+	members, err := h.svc.listMembers(c.Request.Context(), ws.ID, access.Can(contracts.CapMembersManage, ""))
 	if err != nil {
 		response.FromError(c, err)
 		return
@@ -95,6 +96,7 @@ func (h *handler) removeMember(c *gin.Context) {
 	c.Set("audit.action", "member.removed")
 
 	authSub := c.Param("authSub")
+	audit.SetBefore(c, map[string]any{auditAuthSub: authSub})
 	if authSub == subject {
 		response.Error("SELF_REMOVAL", "cannot remove yourself").JSON(c, http.StatusBadRequest)
 		return
@@ -108,7 +110,7 @@ func (h *handler) removeMember(c *gin.Context) {
 		response.FromError(c, err)
 		return
 	}
-	h.invalidateRole(c, ws.ID, authSub)
+	h.invalidateAccess(c, ws.ID, authSub)
 	c.Status(http.StatusNoContent)
 }
 
@@ -148,7 +150,7 @@ func (h *handler) updateMemberRole(c *gin.Context) {
 		response.FromError(c, err)
 		return
 	}
-	h.invalidateRole(c, ws.ID, authSub)
+	h.invalidateAccess(c, ws.ID, authSub)
 	c.Status(http.StatusNoContent)
 }
 
@@ -187,7 +189,7 @@ func (h *handler) suspendMember(c *gin.Context) {
 		response.FromError(c, err)
 		return
 	}
-	h.invalidateRole(c, ws.ID, authSub)
+	h.invalidateAccess(c, ws.ID, authSub)
 	c.Status(http.StatusNoContent)
 }
 
@@ -221,7 +223,7 @@ func (h *handler) reinstateMember(c *gin.Context) {
 		response.FromError(c, err)
 		return
 	}
-	h.invalidateRole(c, ws.ID, authSub)
+	h.invalidateAccess(c, ws.ID, authSub)
 	c.Status(http.StatusNoContent)
 }
 
@@ -245,7 +247,7 @@ func (h *handler) leaveOrganization(c *gin.Context) {
 		response.FromError(c, err)
 		return
 	}
-	h.invalidateRole(c, ws.ID, subject)
+	h.invalidateAccess(c, ws.ID, subject)
 	c.Status(http.StatusNoContent)
 }
 
@@ -282,8 +284,8 @@ func (h *handler) transferOwnership(c *gin.Context) {
 		return
 	}
 	h.invalidateOrg(c, ws.ID)
-	h.invalidateRole(c, ws.ID, subject)
-	h.invalidateRole(c, ws.ID, req.AuthSub)
+	h.invalidateAccess(c, ws.ID, subject)
+	h.invalidateAccess(c, ws.ID, req.AuthSub)
 	c.Status(http.StatusNoContent)
 }
 

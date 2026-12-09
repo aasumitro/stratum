@@ -17,12 +17,13 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
-import { hasPermission, PERMISSION_MATRIX } from "@/lib/permissions-matrix"
-import type {
-  OrganizationRole,
-  PermissionAction,
-  PermissionFeature,
-} from "@/types/organization"
+import {
+  hasPermission,
+  PERMISSION_MATRIX,
+  type PermissionAction,
+  type PermissionFeature,
+} from "@/lib/permissions-matrix"
+import type { OrganizationRole } from "@/types/organization"
 
 const ROLES: OrganizationRole[] = ["member", "admin", "owner"]
 
@@ -48,7 +49,8 @@ export function RolesPermissionsDialog() {
         <DialogHeader>
           <DialogTitle>{t("organization.permissions.title")}</DialogTitle>
           <DialogDescription>
-            {t("organization.permissions.description")}
+            {t("organization.permissions.description")}{" "}
+            {t("organization.permissions.customRolesNote")}
           </DialogDescription>
         </DialogHeader>
         <Table>

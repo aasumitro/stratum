@@ -12,6 +12,10 @@ import type { WebhookEndpoint } from "@/types/organization"
 interface WebhooksSectionPreviewProps {
   organizationId: string
   canAccessWebhooks: boolean
+  canCreateWebhooks: boolean
+  // The upgrade call to action leads to Billing, so only a caller who can
+  // view billing gets it.
+  canViewBilling: boolean
   onViewAll: () => void
 }
 
@@ -25,6 +29,8 @@ interface WebhooksSectionPreviewProps {
 export function WebhooksSectionPreview({
   organizationId,
   canAccessWebhooks,
+  canCreateWebhooks,
+  canViewBilling,
   onViewAll,
 }: WebhooksSectionPreviewProps) {
   const { t } = useTranslation()
@@ -50,14 +56,18 @@ export function WebhooksSectionPreview({
         reason="plan"
         title={t("organization.webhooks.upgradeTitle")}
         description={t("organization.webhooks.upgradeDescription")}
-        cta={{
-          label: t("organization.webhooks.upgradeCta"),
-          onClick: () =>
-            void navigate({
-              to: "/organization/$organizationId/billing",
-              params: { organizationId },
-            }),
-        }}
+        cta={
+          canViewBilling
+            ? {
+                label: t("organization.webhooks.upgradeCta"),
+                onClick: () =>
+                  void navigate({
+                    to: "/organization/$organizationId/billing",
+                    params: { organizationId },
+                  }),
+              }
+            : undefined
+        }
       />
     )
   }
@@ -68,7 +78,16 @@ export function WebhooksSectionPreview({
         <EmptyState
           icon={IconWebhook}
           title={t("organization.webhooks.noEndpoints")}
-          action={{ label: t("organization.webhooks.add"), onClick: onViewAll }}
+          description={
+            canCreateWebhooks
+              ? t("organization.webhooks.noEndpointsHint")
+              : undefined
+          }
+          action={
+            canCreateWebhooks
+              ? { label: t("organization.webhooks.add"), onClick: onViewAll }
+              : undefined
+          }
         />
       </div>
     )

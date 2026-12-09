@@ -10,10 +10,12 @@ import (
 	"context"
 	"errors"
 	"os"
+	"slices"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -29,6 +31,10 @@ const (
 	rlsBob    = "rls_bob"   // owner of B
 	rlsSlugC  = "rlstest-c" // created through createOrganization
 	rlsHookID = "rls-hook"
+
+	rlsRoleA     = "0e1e0000-0000-0000-0000-0000000000a2" // granted to carol
+	rlsRoleB     = "0e1e0000-0000-0000-0000-0000000000b2" // granted to bob
+	rlsRoleOther = "0e1e0000-0000-0000-0000-0000000000a3" // granted to alice
 )
 
 type rlsPools struct{ admin, app, unscoped *pgxpool.Pool }
@@ -97,6 +103,10 @@ func seedRLSFixtures(t *testing.T) rlsPools {
 		}
 		exec(`INSERT INTO organization.webhook_deliveries (endpoint_id, event_id, event_type) VALUES ($1, 'rls-evt', 'test')`, ep.ID)
 	}
+	exec(`INSERT INTO organization.roles (id, organization_id, name, capabilities) VALUES
+		($1, $3, 'rls-role', '{auditLog.view}'), ($2, $4, 'rls-role', '{auditLog.view}')`, rlsRoleA, rlsRoleB, rlsOrgA, rlsOrgB)
+	exec(`INSERT INTO organization.role_grants (organization_id, role_id, auth_sub) VALUES
+		($1, $3, $5), ($2, $4, $6)`, rlsOrgA, rlsOrgB, rlsRoleA, rlsRoleB, rlsCarol, rlsBob)
 	return p
 }
 
@@ -110,6 +120,8 @@ func orgTableCounts(ctx context.Context, t *testing.T, q db.Querier, org string)
 		"invitations":        `SELECT count(*) FROM organization.invitations WHERE organization_id = $1`,
 		"webhook_endpoints":  `SELECT count(*) FROM organization.webhook_endpoints WHERE organization_id = $1`,
 		"webhook_deliveries": `SELECT count(*) FROM organization.webhook_deliveries d JOIN organization.webhook_endpoints e ON e.id = d.endpoint_id WHERE e.organization_id = $1`,
+		"roles":              `SELECT count(*) FROM organization.roles WHERE organization_id = $1`,
+		"role_grants":        `SELECT count(*) FROM organization.role_grants WHERE organization_id = $1`,
 	}
 	out := map[string]int{}
 	for table, sql := range queries {
@@ -157,6 +169,8 @@ func TestRLS_OrganizationTables_IsolateTenants(t *testing.T) {
 	for name, sql := range map[string]string{
 		"membership": `INSERT INTO organization.memberships (organization_id, auth_sub, role) VALUES ($1, 'rls_mallory', 'member')`,
 		"invitation": `INSERT INTO organization.invitations (organization_id, email, role, token, invited_by, expires_at) VALUES ($1, 'm@example.com', 'member', 'rls-token-m', 'rls_mallory', now())`,
+		"role":       `INSERT INTO organization.roles (organization_id, name, capabilities) VALUES ($1, 'rls-mallory', '{auditLog.view}')`,
+		"role grant": `INSERT INTO organization.role_grants (organization_id, role_id, auth_sub) VALUES ($1, '` + rlsRoleB + `', '` + rlsBob + `')`,
 	} {
 		err := db.WithOrgTx(ctx, p.app, rlsOrgA, func(ctx context.Context, q db.Querier) error {
 			_, err := q.Exec(ctx, sql, rlsOrgB)
@@ -211,9 +225,13 @@ func TestRLS_AuthorizationLookups_NeedTheUnscopedPool(t *testing.T) {
 	if err != nil || org.ID != rlsOrgA {
 		t.Fatalf("GetOrganizationByID via unscoped pool: want A, got %v, %v", org, err)
 	}
-	role, err := mod.GetMemberRole(ctx, rlsOrgA, rlsAlice)
-	if err != nil || role != contracts.RoleOwner {
-		t.Fatalf("GetMemberRole via unscoped pool: want owner, got %q, %v", role, err)
+	access, err := mod.GetMemberAccess(ctx, rlsOrgA, rlsAlice)
+	if err != nil || access.Role != contracts.RoleOwner {
+		t.Fatalf("GetMemberAccess via unscoped pool: want owner, got %q, %v", access.Role, err)
+	}
+	access, err = mod.GetMemberAccess(ctx, rlsOrgA, rlsCarol)
+	if err != nil || access.Role != contracts.RoleMember || !access.Can(contracts.CapAuditLogView, "") {
+		t.Fatalf("GetMemberAccess(carol) via unscoped pool: want member with her granted auditLog.view, got %+v, %v", access, err)
 	}
 
 	// Without it, the lookup runs on the RLS-constrained pool with no scope
@@ -253,6 +271,27 @@ func TestRLS_ScopedOperations_WorkUnderStratumApp(t *testing.T) {
 	}
 	if _, err := mod.svc.createOrganization(ctx, "rlstest-b", "dup", rlsAlice, "US", "solo", "monthly", nil, ""); err == nil {
 		t.Error("createOrganization with a slug taken by another tenant: want SLUG_TAKEN, got nil")
+	}
+
+	role, err := mod.svc.createRole(ctx, rlsOrgA, "RLS Ops", []string{"webhooks.view"})
+	if err != nil {
+		t.Fatalf("createRole under RLS: %v", err)
+	}
+	grant, _, err := mod.svc.grantRole(ctx, rlsOrgA, role.ID, rlsCarol, "")
+	if err != nil {
+		t.Fatalf("grantRole under RLS: %v", err)
+	}
+	if _, _, err := mod.svc.updateRole(ctx, rlsOrgA, role.ID, "RLS Ops 2", []string{"auditLog.view"}); err != nil {
+		t.Fatalf("updateRole under RLS: %v", err)
+	}
+	if view, err := mod.svc.listRoles(ctx, rlsOrgA); err != nil || len(view.Roles) != 2 {
+		t.Fatalf("listRoles(A) under RLS: want the fixture role and RLS Ops 2, got %d, %v", len(view.Roles), err)
+	}
+	if _, err := mod.svc.revokeGrant(ctx, rlsOrgA, role.ID, grant.ID); err != nil {
+		t.Fatalf("revokeGrant under RLS: %v", err)
+	}
+	if _, err := mod.svc.deleteRole(ctx, rlsOrgA, role.ID); err != nil {
+		t.Fatalf("deleteRole under RLS: %v", err)
 	}
 
 	// Scope binding: a request authorized for A cannot open B's scope.
@@ -311,5 +350,109 @@ func TestRLS_CrossModulePorts_StillApply(t *testing.T) {
 	}
 	if got := writer.counts[rlsOrgA]; got != 2 {
 		t.Errorf("syncMemberUsage(A): want 2 active members recorded, got %d", got)
+	}
+}
+
+// TestRLS_RoleTables_OwnReadsWithOnlyAuthSub covers the data export's scope: with only
+// app.auth_sub set, a member reads their own grants and the roles those grants name, nothing of
+// another member's, and can change neither table.
+func TestRLS_RoleTables_OwnReadsWithOnlyAuthSub(t *testing.T) {
+	p := seedRLSFixtures(t)
+	ctx := t.Context()
+	if _, err := p.admin.Exec(ctx, `INSERT INTO organization.roles (id, organization_id, name, capabilities)
+		VALUES ($1, $2, 'rls-other', '{billing.view}')`, rlsRoleOther, rlsOrgA); err != nil {
+		t.Fatalf("seed alice's role: %v", err)
+	}
+	if _, err := p.admin.Exec(ctx, `INSERT INTO organization.role_grants (organization_id, role_id, auth_sub)
+		VALUES ($1, $2, $3)`, rlsOrgA, rlsRoleOther, rlsAlice); err != nil {
+		t.Fatalf("seed alice's grant: %v", err)
+	}
+
+	err := db.WithAuthTx(ctx, p.app, rlsCarol, func(ctx context.Context, q db.Querier) error {
+		var grantees, roles []string
+		rows, err := q.Query(ctx, `SELECT auth_sub FROM organization.role_grants`)
+		if err != nil {
+			return err
+		}
+		if grantees, err = pgx.CollectRows(rows, pgx.RowTo[string]); err != nil {
+			return err
+		}
+		if rows, err = q.Query(ctx, `SELECT id::text FROM organization.roles`); err != nil {
+			return err
+		}
+		if roles, err = pgx.CollectRows(rows, pgx.RowTo[string]); err != nil {
+			return err
+		}
+		if !slices.Equal(grantees, []string{rlsCarol}) {
+			t.Errorf("carol's grants: want only her own, got %v", grantees)
+		}
+		if !slices.Equal(roles, []string{rlsRoleA}) {
+			t.Errorf("carol's roles: want only the one granted to her, got %v", roles)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("read as carol: %v", err)
+	}
+
+	for name, sql := range map[string]string{
+		"insert a role":  `INSERT INTO organization.roles (organization_id, name, capabilities) VALUES ('` + rlsOrgA + `', 'rls-mallory', '{auditLog.view}')`,
+		"insert a grant": `INSERT INTO organization.role_grants (organization_id, role_id, auth_sub) VALUES ('` + rlsOrgA + `', '` + rlsRoleOther + `', '` + rlsCarol + `')`,
+	} {
+		err := db.WithAuthTx(ctx, p.app, rlsCarol, func(ctx context.Context, q db.Querier) error {
+			_, err := q.Exec(ctx, sql)
+			return err
+		})
+		if pgErr, ok := errors.AsType[*pgconn.PgError](err); !ok || pgErr.Code != "42501" {
+			t.Errorf("carol, %s with only app.auth_sub: want RLS violation 42501, got %v", name, err)
+		}
+	}
+	for name, sql := range map[string]string{
+		"update her role":  `UPDATE organization.roles SET name = 'hijacked' WHERE id = '` + rlsRoleA + `'`,
+		"delete her role":  `DELETE FROM organization.roles WHERE id = '` + rlsRoleA + `'`,
+		"update her grant": `UPDATE organization.role_grants SET auth_sub = auth_sub WHERE auth_sub = '` + rlsCarol + `'`,
+		"delete her grant": `DELETE FROM organization.role_grants WHERE auth_sub = '` + rlsCarol + `'`,
+	} {
+		err := db.WithAuthTx(ctx, p.app, rlsCarol, func(ctx context.Context, q db.Querier) error {
+			tag, err := q.Exec(ctx, sql)
+			if err == nil && tag.RowsAffected() != 0 {
+				t.Errorf("carol, %s with only app.auth_sub: want 0 rows affected, got %d", name, tag.RowsAffected())
+			}
+			return err
+		})
+		if err != nil {
+			t.Errorf("carol, %s: %v", name, err)
+		}
+	}
+}
+
+// TestRLS_DataExportAndErasure_CoverCustomRoles runs the GDPR paths as cmd/api does, on the
+// RLS-constrained pool: the export names a member's custom roles, and the erasure's membership
+// delete takes their grants with it.
+func TestRLS_DataExportAndErasure_CoverCustomRoles(t *testing.T) {
+	p := seedRLSFixtures(t)
+	ctx := t.Context()
+	mod := newRLSModule(p, true)
+
+	carol, err := mod.ListMembershipsForExport(ctx, rlsCarol)
+	if err != nil || len(carol) != 1 || !slices.Equal(carol[0].CustomRoles, []string{"rls-role"}) {
+		t.Fatalf("export(carol): want A with custom role rls-role, got %+v, %v", carol, err)
+	}
+	alice, err := mod.ListMembershipsForExport(ctx, rlsAlice)
+	if err != nil || len(alice) != 1 || alice[0].CustomRoles == nil || len(alice[0].CustomRoles) != 0 {
+		t.Fatalf("export(alice): want A with an empty custom role list, got %+v, %v", alice, err)
+	}
+
+	if err := mod.RemoveAllMemberships(ctx, rlsCarol); err != nil {
+		t.Fatalf("RemoveAllMemberships(carol): %v", err)
+	}
+	var grants, roles int
+	if err := p.admin.QueryRow(ctx, `SELECT
+		(SELECT count(*) FROM organization.role_grants WHERE auth_sub = $1),
+		(SELECT count(*) FROM organization.roles WHERE id = $2)`, rlsCarol, rlsRoleA).Scan(&grants, &roles); err != nil {
+		t.Fatalf("count after erasure: %v", err)
+	}
+	if grants != 0 || roles != 1 {
+		t.Errorf("after erasure: want carol's grants gone and the role kept, got %d grants, %d roles", grants, roles)
 	}
 }

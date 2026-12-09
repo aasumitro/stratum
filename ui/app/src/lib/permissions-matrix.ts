@@ -1,8 +1,17 @@
-import type {
-  OrganizationRole,
-  PermissionFeature,
-  PermissionAction,
-} from "@/types/organization"
+import type { OrganizationRole } from "@/types/organization"
+import matrix from "./permissions-matrix.json"
+
+// The capability catalogue: the lowest built-in role holding each feature/action
+// pair. The API's catalogue is tested against this same file.
+type Matrix = typeof matrix
+
+export type PermissionFeature = keyof Matrix
+export type PermissionAction = {
+  [F in PermissionFeature]: keyof Matrix[F]
+}[PermissionFeature]
+export type Capability = {
+  [F in PermissionFeature]: `${F}.${keyof Matrix[F] & string}`
+}[PermissionFeature]
 
 const ROLE_RANK: Record<OrganizationRole, number> = {
   member: 0,
@@ -10,20 +19,13 @@ const ROLE_RANK: Record<OrganizationRole, number> = {
   owner: 2,
 }
 
-export const PERMISSION_MATRIX: Record<
+export const PERMISSION_MATRIX = matrix as Record<
   PermissionFeature,
   Partial<Record<PermissionAction, OrganizationRole>>
-> = {
-  members: { view: "member", manage: "admin" },
-  invitations: { view: "admin", manage: "admin" },
-  webhooks: { view: "owner" },
-  auditLog: { view: "admin" },
-  billing: { view: "admin", manage: "owner" },
-  settingsGeneral: { view: "member", edit: "owner" },
-  settingsSecurity: { view: "admin", edit: "owner" },
-  settingsDanger: { view: "owner", delete: "owner" },
-}
+>
 
+// Whether a built-in role holds a feature/action pair. Custom grants come on
+// top of it; `usePermissions().can` combines both.
 export function hasPermission(
   role: OrganizationRole | undefined,
   feature: PermissionFeature,

@@ -58,8 +58,9 @@ Every period below is the default and can be changed through its environment var
 | `organization.invitations` | Email | Until expiry | Hourly expired-invitation cleanup; also organization purge |
 | `account.consents` | Accepted document versions, IP address, user agent | Life of the account | Account deletion. Not swept: rows from an onboarding never finished, or from a stale tab posting after deletion, stay under an `auth_sub` with no account |
 | `organization.memberships` | The member's `auth_sub` | Life of the membership | Account deletion, member removal, organization purge |
+| `organization.role_grants` | The grantee's `auth_sub` | Life of the grant | Revoke, role or endpoint delete, member removal, account deletion, organization purge |
 | `organization.webhook_deliveries` | Customer response bodies; the delivered event body (`payload`), which for `organization.member.invited` holds the invitee email and invitation token (the token alone cannot accept: the invitee's verified email must match) | `WEBHOOK_DELIVERY_RETENTION_DAYS`, 30 days | Worker sweep; also organization purge. Account deletion does not scrub payloads, as with the outbox |
-| `organization.organizations` with `status = 'deleted'` | Organization name, owner `auth_sub` | `DELETED_ORGANIZATION_RETENTION_DAYS`, 30 days after deletion | Worker sweep, which cascades to memberships, invitations, webhook endpoints and deliveries |
+| `organization.organizations` with `status = 'deleted'` | Organization name, owner `auth_sub` | `DELETED_ORGANIZATION_RETENTION_DAYS`, 30 days after deletion | Worker sweep, which cascades to memberships, invitations, webhook endpoints and deliveries, and custom roles and grants |
 | `billing.webhook_events` | None; replay markers | `WEBHOOK_EVENT_RETENTION_DAYS`, 90 days | Worker sweep |
 | `messaging.outbox` | Event payloads | `OUTBOX_RETENTION_DAYS`, 30 days once published | Worker sweep |
 | `billing.*` invoices, payments, subscriptions, history | Organization-level financial records | As long as the adopter's legal obligation requires | Never swept. Account deletion anonymizes history |

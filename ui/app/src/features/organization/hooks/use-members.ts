@@ -60,6 +60,10 @@ export function useRemoveMember(organizationId: string) {
         void queryClient.invalidateQueries({
           queryKey: queryKeys.organizations.members(organizationId),
         })
+        // The member's role grants go with them.
+        void queryClient.invalidateQueries({
+          queryKey: queryKeys.organizations.roles(organizationId),
+        })
       },
       onError: () => toast.error(t("organization.members.removeFailed")),
     },

@@ -37,9 +37,11 @@ type OrganizationReader interface {
 	// is not a UUID, as an error wrapping pgx.ErrNoRows; any other error is a
 	// failed lookup.
 	GetOrganizationByID(ctx context.Context, organizationID string) (*OrganizationInfo, error)
-	// GetMemberRole reports a caller who is not an active member as an error
-	// wrapping pgx.ErrNoRows; any other error is a failed lookup.
-	GetMemberRole(ctx context.Context, organizationID, authSub string) (string, error)
+	// GetMemberAccess resolves what an active member may do in the organization:
+	// their built-in role plus their custom-role grants. It reports a caller who
+	// is not an active member as an error wrapping pgx.ErrNoRows; any other error
+	// is a failed lookup.
+	GetMemberAccess(ctx context.Context, organizationID, authSub string) (Access, error)
 	ListMemberAuthSubs(ctx context.Context, organizationID string) ([]string, error)
 	// GetFirstOrganizationIDForMember returns the auth_sub's earliest-joined
 	// organization — used to anchor personal (non-org-scoped) notifications,
@@ -78,6 +80,9 @@ type OrgMembershipInfo struct {
 	Name     string    `json:"name"`
 	Role     string    `json:"role"`
 	JoinedAt time.Time `json:"joined_at"`
+	// CustomRoles names every custom role granted to the member, on the organization or on one
+	// of its resources.
+	CustomRoles []string `json:"custom_roles"`
 }
 
 // OrganizationSuspender is called by the billing module to suspend/unsuspend
@@ -94,7 +99,7 @@ type OrganizationSuspender interface {
 // to clear stale cached data. Implemented by CachedOrganizationReader.
 type OrganizationCacheInvalidator interface {
 	InvalidateOrganization(ctx context.Context, organizationID string)
-	InvalidateMemberRole(ctx context.Context, organizationID, authSub string)
+	InvalidateMemberAccess(ctx context.Context, organizationID, authSub string)
 }
 
 // ErrOwnsActiveOrganization is RemoveAllMemberships' refusal while the user

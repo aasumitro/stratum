@@ -219,7 +219,7 @@ func (m *Module) SweepRetention(ctx context.Context, days int) (int64, error) {
 // who have MFA enabled, see contracts.UserReader.IsMFAEnabled.
 func (m *Module) Register(r *gin.RouterGroup, deps httpserver.RouteDeps) {
 	h := &handler{svc: m.svc}
-	ownerOnly := middleware.RequireRole(contracts.RoleOwner)
+	manageBilling := middleware.RequireCapability(contracts.CapBillingManage, "")
 
 	r.GET("/billing/coupons/eligible", deps.Auth, deps.RateLimit, h.listEligibleCouponsForNewOrg)
 
@@ -244,14 +244,14 @@ func (m *Module) Register(r *gin.RouterGroup, deps httpserver.RouteDeps) {
 		billing.GET("/addons/catalog", h.listAddonsCatalog)
 		billing.GET("/coupons", h.listEligibleCoupons)
 
-		billing.PATCH("/plan", ownerOnly, deps.MFA, h.changePlan)
-		billing.POST("/downgrade/undo", ownerOnly, deps.MFA, h.undoDowngrade)
-		billing.POST("/cancel", ownerOnly, h.cancelSubscription)
-		billing.POST("/cancel/undo", ownerOnly, h.undoCancellation)
-		billing.POST("/usage", ownerOnly, h.recordUsage)
-		billing.POST("/coupons/redeem", ownerOnly, h.redeemCoupon)
-		billing.DELETE("/addons/:addonID", ownerOnly, deps.MFA, h.detachAddon)
-		billing.POST("/addons/:addonID/undo", ownerOnly, deps.MFA, h.undoAddonQuantityChange)
+		billing.PATCH("/plan", manageBilling, deps.MFA, h.changePlan)
+		billing.POST("/downgrade/undo", manageBilling, deps.MFA, h.undoDowngrade)
+		billing.POST("/cancel", manageBilling, h.cancelSubscription)
+		billing.POST("/cancel/undo", manageBilling, h.undoCancellation)
+		billing.POST("/usage", manageBilling, h.recordUsage)
+		billing.POST("/coupons/redeem", manageBilling, h.redeemCoupon)
+		billing.DELETE("/addons/:addonID", manageBilling, deps.MFA, h.detachAddon)
+		billing.POST("/addons/:addonID/undo", manageBilling, deps.MFA, h.undoAddonQuantityChange)
 	}
 
 	// billingPay deliberately excludes deps.RLS. Every route here can make a
@@ -268,22 +268,22 @@ func (m *Module) Register(r *gin.RouterGroup, deps httpserver.RouteDeps) {
 	billingPay := r.Group("/organizations/:organizationID/billing")
 	billingPay.Use(deps.Auth, deps.Org, deps.RateLimit)
 	{
-		billingPay.POST("/resume", ownerOnly, h.resumeSubscription)
-		billingPay.POST("/extend", ownerOnly, deps.MFA, h.extendSubscription)
-		billingPay.POST("/activate", ownerOnly, deps.MFA, h.activateTrialNow)
-		billingPay.POST("/invoices/:invoiceID/pay", ownerOnly, deps.Idempotency, h.createPaymentLink)
+		billingPay.POST("/resume", manageBilling, h.resumeSubscription)
+		billingPay.POST("/extend", manageBilling, deps.MFA, h.extendSubscription)
+		billingPay.POST("/activate", manageBilling, deps.MFA, h.activateTrialNow)
+		billingPay.POST("/invoices/:invoiceID/pay", manageBilling, deps.Idempotency, h.createPaymentLink)
 		// attachAddon moved here from the RLS group above: a non-trialing
 		// increase now creates a gating invoice and makes the same blocking
 		// payment-link HTTP call every other route in this group makes —
 		// see attachAddon/requestAddonIncrease (service_addon.go).
-		billingPay.POST("/addons", ownerOnly, deps.MFA, h.attachAddon)
+		billingPay.POST("/addons", manageBilling, deps.MFA, h.attachAddon)
 		// preview and downgrade call the organization module's overage
 		// resolution, which takes its own connection from the same pool. Under
 		// the request-long transaction above, every such request would hold one
 		// connection while waiting for another, and enough of them at once
 		// deadlock the pool. Their service paths open short transactions instead.
 		billingPay.GET("/preview", h.previewInvoice)
-		billingPay.POST("/downgrade", ownerOnly, deps.MFA, h.downgradeSubscription)
+		billingPay.POST("/downgrade", manageBilling, deps.MFA, h.downgradeSubscription)
 	}
 }
 

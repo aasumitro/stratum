@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next"
 import { IconLoader2 } from "@tabler/icons-react"
 import { Banner } from "@/components/shared/banner"
 import { Button } from "@/components/ui/button"
+import { Skeleton } from "@/components/ui/skeleton"
 import { usePermissions } from "@/hooks/use-permissions"
 import {
   useBillingSubscription,
@@ -14,19 +15,20 @@ import { processingInvoiceIds } from "@/features/billing/utils"
 import { PendingChangesBar } from "@/features/billing/components/pending-changes-bar"
 import { computeDunningBanners } from "@/features/billing/dunning-banners"
 
-// Billing is a single page (Plan, Usage, Invoices, add-ons) — viewable by
-// admin+ only (a plain member shouldn't know billing exists at all, see
-// PERMISSION_MATRIX); mutations are further narrowed to owner-only (the
-// API's own RBAC is what actually enforces this). A member who hits this
-// route directly by URL is redirected by organization-layout.tsx's effect
-// before this ever mounts with real data — this guard only covers the one
-// render in between.
+// Billing is a single page (Plan, Usage, Invoices, add-ons) — viewable with
+// billing.view: admin+, or a member holding it through a custom role (a plain
+// member shouldn't know billing exists at all, see PERMISSION_MATRIX);
+// mutations are further narrowed to owner-only (the API's own RBAC is what
+// actually enforces this). A caller without it who hits this route directly
+// by URL is redirected by organization-layout.tsx's effect. Until the role
+// and any grants are known this shows a placeholder, never the page.
 export function BillingLayout() {
   const { t } = useTranslation()
   const { organizationId } = useParams({ strict: false }) as {
     organizationId: string
   }
-  const { role, isOwner, canViewBilling, hasPendingInvoice } = usePermissions()
+  const { role, accessPending, isOwner, canViewBilling, hasPendingInvoice } =
+    usePermissions()
 
   const { data: subData } = useBillingSubscription(organizationId)
   // Every role that can view Billing gets the same state banner, so the
@@ -39,8 +41,10 @@ export function BillingLayout() {
   const { mutate: resume, isPending: resuming } =
     useResumeSubscription(organizationId)
 
-  if (role !== undefined && !canViewBilling) {
-    return null
+  if (!canViewBilling) {
+    return role === undefined || accessPending ? (
+      <Skeleton className="h-64 w-full rounded-xl" />
+    ) : null
   }
 
   // The banner depends on whether a payment is on its way, so it waits for the

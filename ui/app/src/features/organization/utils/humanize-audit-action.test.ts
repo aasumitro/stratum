@@ -29,6 +29,23 @@ describe("humanizeAuditAction", () => {
     ).toBe("studio.billing.plans.update")
   })
 
+  it("names every custom role change", () => {
+    const roles = "/organizations/:organizationID/roles"
+    expect(humanizeAuditAction("POST", roles)).toBe("Created role")
+    expect(humanizeAuditAction("PATCH", `${roles}/:roleID`)).toBe(
+      "Updated role"
+    )
+    expect(humanizeAuditAction("DELETE", `${roles}/:roleID`)).toBe(
+      "Deleted role"
+    )
+    expect(humanizeAuditAction("POST", `${roles}/:roleID/grants`)).toBe(
+      "Granted role"
+    )
+    expect(
+      humanizeAuditAction("DELETE", `${roles}/:roleID/grants/:grantID`)
+    ).toBe("Revoked role")
+  })
+
   it("keeps mapping member requests by route", () => {
     expect(
       humanizeAuditAction("PATCH", "/organizations/:organizationID/settings")

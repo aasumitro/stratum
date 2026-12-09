@@ -204,3 +204,79 @@ func TestCrossTenant_Webhooks(t *testing.T) {
 
 	testsupport.RunCrossTenantCases(t, engine, pool, two.OwnerA, cases)
 }
+
+// seedRole inserts a custom role holding webhooks.view directly via SQL; it goes with its
+// organization.
+func seedRole(t *testing.T, pool *pgxpool.Pool, organizationID, name string) string {
+	t.Helper()
+	var id string
+	if err := pool.QueryRow(context.Background(), `
+		INSERT INTO organization.roles (organization_id, name, capabilities)
+		VALUES ($1, $2, '{webhooks.view}') RETURNING id`, organizationID, name).Scan(&id); err != nil {
+		t.Fatalf("seed role: %v", err)
+	}
+	return id
+}
+
+// assertRoleRows fails the test unless the role still has its name and wantGrants grants — proof
+// a refused call changed nothing.
+func assertRoleRows(roleID, wantName string, wantGrants int) func(t *testing.T, pool *pgxpool.Pool) {
+	return func(t *testing.T, pool *pgxpool.Pool) {
+		t.Helper()
+		var name string
+		var grants int
+		err := pool.QueryRow(context.Background(), `
+			SELECT r.name, (SELECT count(*) FROM organization.role_grants g WHERE g.role_id = r.id)
+			FROM organization.roles r WHERE r.id = $1`, roleID).Scan(&name, &grants)
+		if err != nil {
+			t.Fatalf("role %s: want it to still exist, query failed: %v", roleID, err)
+		}
+		if name != wantName || grants != wantGrants {
+			t.Errorf("role %s: want %q with %d grants (unchanged), got %q with %d", roleID, wantName, wantGrants, name, grants)
+		}
+	}
+}
+
+// TestCrossTenant_Roles covers the roles routes. Org A's owner is refused on org B's organization
+// ID by the membership gate, and through org A's own ID every role, grant, member and endpoint of
+// org B is not found: each lookup and composite foreign key is scoped to org A.
+func TestCrossTenant_Roles(t *testing.T) {
+	pool := testPool(t)
+	two := testsupport.SeedTwoOrgs(t, pool)
+	memberA := "ct_role_member_a_" + two.OrgA
+	memberB := "ct_role_member_b_" + two.OrgB
+	seedOrgMember(t, pool, two.OrgA, memberA, "member")
+	seedOrgMember(t, pool, two.OrgB, memberB, "member")
+	endpointB := seedWebhookEndpoint(t, pool, two.OrgB, "https://example.com/ct-roles")
+	roleA := seedRole(t, pool, two.OrgA, "Hooks A")
+	roleB := seedRole(t, pool, two.OrgB, "Hooks B")
+	var grantB string
+	if err := pool.QueryRow(context.Background(), `
+		INSERT INTO organization.role_grants (organization_id, role_id, auth_sub)
+		VALUES ($1, $2, $3) RETURNING id`, two.OrgB, roleB, memberB).Scan(&grantB); err != nil {
+		t.Fatalf("seed grant: %v", err)
+	}
+
+	engine := organization.NewModuleEngine(pool, two.OwnerA)
+	rolesA, rolesB := orgBase(two.OrgA)+"/roles", orgBase(two.OrgB)+"/roles"
+	roleBody := `{"name":"Renamed","capabilities":["webhooks.view"]}`
+	roleBUnchanged := assertRoleRows(roleB, "Hooks B", 1)
+	roleAUngranted := assertRoleRows(roleA, "Hooks A", 0)
+
+	cases := []testsupport.CrossTenantCase{
+		{Name: "listRoles", Method: http.MethodGet, Path: rolesB, WantStatus: http.StatusForbidden},
+		{Name: "createRole", Method: http.MethodPost, Path: rolesB, Body: roleBody, WantStatus: http.StatusForbidden},
+		{Name: "updateRole", Method: http.MethodPatch, Path: rolesB + "/" + roleB, Body: roleBody, WantStatus: http.StatusForbidden, AssertNoMutation: roleBUnchanged},
+		{Name: "deleteRole", Method: http.MethodDelete, Path: rolesB + "/" + roleB, WantStatus: http.StatusForbidden, AssertNoMutation: roleBUnchanged},
+		{Name: "grantRole", Method: http.MethodPost, Path: rolesB + "/" + roleB + "/grants", Body: `{"auth_sub":"` + memberB + `"}`, WantStatus: http.StatusForbidden},
+		{Name: "revokeGrant", Method: http.MethodDelete, Path: rolesB + "/" + roleB + "/grants/" + grantB, WantStatus: http.StatusForbidden, AssertNoMutation: roleBUnchanged},
+
+		{Name: "updateRole_crossOrgRole", Method: http.MethodPatch, Path: rolesA + "/" + roleB, Body: roleBody, WantStatus: http.StatusNotFound, AssertNoMutation: roleBUnchanged},
+		{Name: "deleteRole_crossOrgRole", Method: http.MethodDelete, Path: rolesA + "/" + roleB, WantStatus: http.StatusNotFound, AssertNoMutation: roleBUnchanged},
+		{Name: "grantRole_crossOrgRole", Method: http.MethodPost, Path: rolesA + "/" + roleB + "/grants", Body: `{"auth_sub":"` + memberA + `"}`, WantStatus: http.StatusNotFound, AssertNoMutation: roleBUnchanged},
+		{Name: "revokeGrant_crossOrgGrant", Method: http.MethodDelete, Path: rolesA + "/" + roleB + "/grants/" + grantB, WantStatus: http.StatusNotFound, AssertNoMutation: roleBUnchanged},
+		{Name: "grantRole_crossOrgMember", Method: http.MethodPost, Path: rolesA + "/" + roleA + "/grants", Body: `{"auth_sub":"` + memberB + `"}`, WantStatus: http.StatusNotFound, AssertNoMutation: roleAUngranted},
+		{Name: "grantRole_crossOrgEndpoint", Method: http.MethodPost, Path: rolesA + "/" + roleA + "/grants", Body: `{"auth_sub":"` + memberA + `","webhook_endpoint_id":"` + endpointB + `"}`, WantStatus: http.StatusNotFound, AssertNoMutation: roleAUngranted},
+	}
+	testsupport.RunCrossTenantCases(t, engine, pool, two.OwnerA, cases)
+}

@@ -38,7 +38,7 @@ jobs:
           git fetch origin "$BASE_REF" --depth=1
           changed=$(git diff --name-only "origin/$BASE_REF...HEAD")
           echo "$changed"
-          echo "api=$(grep -qE '^(db/|internal/|cmd/|deploy/postgres-init/|go\.(mod|sum))' <<<"$changed" && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "api=$(grep -qE '^(db/|internal/|cmd/|deploy/postgres-init/|go\.(mod|sum)|ui/app/src/lib/permissions-matrix\.json)' <<<"$changed" && echo true || echo false)" >> "$GITHUB_OUTPUT"
           echo "web=$(grep -q '^ui/app/' <<<"$changed" && echo true || echo false)" >> "$GITHUB_OUTPUT"
           echo "studio=$(grep -q '^ui/studio/' <<<"$changed" && echo true || echo false)" >> "$GITHUB_OUTPUT"
           echo "images=$(grep -qE '^(Dockerfile|\.dockerignore|db/|internal/|cmd/|go\.(mod|sum))' <<<"$changed" && echo true || echo false)" >> "$GITHUB_OUTPUT"

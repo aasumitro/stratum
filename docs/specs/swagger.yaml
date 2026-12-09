@@ -1,5 +1,20 @@
 basePath: /api/v1
 definitions:
+  Access:
+    properties:
+      capabilities:
+        items:
+          type: string
+        type: array
+      resources:
+        additionalProperties:
+          items:
+            type: string
+          type: array
+        type: object
+      role:
+        type: string
+    type: object
   AddonInfo:
     properties:
       active:
@@ -488,6 +503,28 @@ definitions:
       switch_to_annual:
         type: boolean
     type: object
+  grantRecord:
+    properties:
+      auth_sub:
+        type: string
+      created_at:
+        type: string
+      id:
+        type: string
+      role_id:
+        type: string
+      webhook_endpoint_id:
+        type: string
+    type: object
+  grantRequest:
+    properties:
+      auth_sub:
+        type: string
+      webhook_endpoint_id:
+        type: string
+    required:
+    - auth_sub
+    type: object
   historyView:
     properties:
       action:
@@ -835,6 +872,43 @@ definitions:
           the same audience the token was already emailed to.
         type: string
     type: object
+  organizationDetail:
+    properties:
+      access:
+        $ref: '#/definitions/Access'
+      country_code:
+        type: string
+      created_at:
+        type: string
+      id:
+        type: string
+      invite_code:
+        type: string
+      invite_code_enabled:
+        type: boolean
+      locale:
+        type: string
+      name:
+        type: string
+      owner_id:
+        type: string
+      settings:
+        items:
+          type: integer
+        type: array
+      slug:
+        type: string
+      status:
+        type: string
+      suspended_at:
+        type: string
+      suspended_reason:
+        type: string
+      timezone:
+        type: string
+      updated_at:
+        type: string
+    type: object
   organizationRecord:
     properties:
       country_code:
@@ -992,6 +1066,51 @@ definitions:
         type: string
     required:
     - token
+    type: object
+  roleRecord:
+    properties:
+      capabilities:
+        items:
+          type: string
+        type: array
+      created_at:
+        type: string
+      grants:
+        items:
+          $ref: '#/definitions/grantRecord'
+        type: array
+      id:
+        type: string
+      name:
+        type: string
+    type: object
+  roleRequest:
+    properties:
+      capabilities:
+        items:
+          type: string
+        type: array
+      name:
+        type: string
+    required:
+    - name
+    type: object
+  rolesView:
+    properties:
+      grantable:
+        items:
+          type: string
+        type: array
+      limit:
+        type: integer
+      roles:
+        items:
+          $ref: '#/definitions/roleRecord'
+        type: array
+      webhook_capabilities:
+        items:
+          type: string
+        type: array
     type: object
   safeEndpoint:
     properties:
@@ -2413,6 +2532,9 @@ paths:
       tags:
       - organization
     get:
+      description: |-
+        Includes the caller's access: their built-in role, the capabilities they hold on the whole
+        organization, and the ones they hold on single resources by id.
       parameters:
       - description: Organization ID
         in: path
@@ -2429,7 +2551,7 @@ paths:
             - $ref: '#/definitions/Payload'
             - properties:
                 data:
-                  $ref: '#/definitions/organizationRecord'
+                  $ref: '#/definitions/organizationDetail'
               type: object
         "401":
           description: missing/invalid auth token
@@ -2491,9 +2613,9 @@ paths:
       - organization
   /organizations/{organizationID}/audit-log:
     get:
-      description: Page-based (limit/page) unless a cursor is supplied, in which case
-        it switches to cursor pagination. Filterable by actor/action/resource/from/to.
-        Admin/owner only.
+      description: 'Page-based (limit/page) unless a cursor is supplied, in which
+        case it switches to cursor pagination. Filterable by actor/action/resource/from/to.
+        Needs auditLog.view: admin and up, or a custom role holding it.'
       parameters:
       - description: Organization ID
         in: path
@@ -2557,7 +2679,7 @@ paths:
           schema:
             $ref: '#/definitions/Payload'
         "403":
-          description: admin role required
+          description: auditLog.view required
           schema:
             $ref: '#/definitions/Payload'
       security:
@@ -2567,8 +2689,9 @@ paths:
       - organization
   /organizations/{organizationID}/audit-log/export:
     get:
-      description: Streams the organization's audit log as a CSV attachment, filterable
-        by actor/action/resource/from/to. Admin/owner only.
+      description: 'Streams the organization''s audit log as a CSV attachment, filterable
+        by actor/action/resource/from/to. Needs auditLog.view: admin and up, or a
+        custom role holding it.'
       parameters:
       - description: Organization ID
         in: path
@@ -2612,7 +2735,7 @@ paths:
           schema:
             $ref: '#/definitions/Payload'
         "403":
-          description: admin role required
+          description: auditLog.view required
           schema:
             $ref: '#/definitions/Payload'
       security:
@@ -4216,6 +4339,290 @@ paths:
       summary: Bulk-import members by email
       tags:
       - organization
+  /organizations/{organizationID}/roles:
+    get:
+      description: |-
+        Owner only. Every custom role with its grants, the capabilities a role may hold, the ones that
+        apply to a single webhook endpoint, and the role limit.
+      parameters:
+      - description: Organization ID
+        in: path
+        name: organizationID
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/Payload'
+            - properties:
+                data:
+                  $ref: '#/definitions/rolesView'
+              type: object
+        "401":
+          description: missing/invalid auth token
+          schema:
+            $ref: '#/definitions/Payload'
+        "403":
+          description: roles.manage required
+          schema:
+            $ref: '#/definitions/Payload'
+      security:
+      - BearerAuth: []
+      summary: List custom roles
+      tags:
+      - organization
+    post:
+      consumes:
+      - application/json
+      description: |-
+        Owner only. A name of 1-50 characters after trimming, unique in the organization ignoring case and not
+        owner/admin/member, and 1-4 capabilities from the grantable set; webhooks.manage needs webhooks.view.
+      parameters:
+      - description: Organization ID
+        in: path
+        name: organizationID
+        required: true
+        type: string
+      - description: Role
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/roleRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            allOf:
+            - $ref: '#/definitions/Payload'
+            - properties:
+                data:
+                  $ref: '#/definitions/roleRecord'
+              type: object
+        "401":
+          description: missing/invalid auth token
+          schema:
+            $ref: '#/definitions/Payload'
+        "403":
+          description: roles.manage required
+          schema:
+            $ref: '#/definitions/Payload'
+        "409":
+          description: a role with this name exists
+          schema:
+            $ref: '#/definitions/Payload'
+        "422":
+          description: invalid name or capabilities, reserved name, or the role limit
+            reached
+          schema:
+            $ref: '#/definitions/Payload'
+      security:
+      - BearerAuth: []
+      summary: Create a custom role
+      tags:
+      - organization
+  /organizations/{organizationID}/roles/{roleID}:
+    delete:
+      description: Owner only. Deletes every grant of the role too.
+      parameters:
+      - description: Organization ID
+        in: path
+        name: organizationID
+        required: true
+        type: string
+      - description: Role ID
+        in: path
+        name: roleID
+        required: true
+        type: string
+      responses:
+        "204":
+          description: no content
+        "401":
+          description: missing/invalid auth token
+          schema:
+            $ref: '#/definitions/Payload'
+        "403":
+          description: roles.manage required
+          schema:
+            $ref: '#/definitions/Payload'
+        "404":
+          description: role not found
+          schema:
+            $ref: '#/definitions/Payload'
+      security:
+      - BearerAuth: []
+      summary: Delete a custom role
+      tags:
+      - organization
+    patch:
+      consumes:
+      - application/json
+      description: |-
+        Owner only. The same rules as create. A role granted on a webhook endpoint must keep a webhook
+        capability. Every grantee's access changes within 10 seconds.
+      parameters:
+      - description: Organization ID
+        in: path
+        name: organizationID
+        required: true
+        type: string
+      - description: Role ID
+        in: path
+        name: roleID
+        required: true
+        type: string
+      - description: Role
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/roleRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/Payload'
+            - properties:
+                data:
+                  $ref: '#/definitions/roleRecord'
+              type: object
+        "401":
+          description: missing/invalid auth token
+          schema:
+            $ref: '#/definitions/Payload'
+        "403":
+          description: roles.manage required
+          schema:
+            $ref: '#/definitions/Payload'
+        "404":
+          description: role not found
+          schema:
+            $ref: '#/definitions/Payload'
+        "409":
+          description: a role with this name exists
+          schema:
+            $ref: '#/definitions/Payload'
+        "422":
+          description: invalid name or capabilities, reserved name, or the role no
+            longer applies to an endpoint it is granted on
+          schema:
+            $ref: '#/definitions/Payload'
+      security:
+      - BearerAuth: []
+      summary: Replace a custom role's name and capabilities
+      tags:
+      - organization
+  /organizations/{organizationID}/roles/{roleID}/grants:
+    post:
+      consumes:
+      - application/json
+      description: |-
+        Owner only. Without webhook_endpoint_id the role applies to the whole organization; with it, only the
+        role's webhook capabilities apply, on that endpoint alone. The owner cannot be granted a role.
+      parameters:
+      - description: Organization ID
+        in: path
+        name: organizationID
+        required: true
+        type: string
+      - description: Role ID
+        in: path
+        name: roleID
+        required: true
+        type: string
+      - description: Grant
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/grantRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            allOf:
+            - $ref: '#/definitions/Payload'
+            - properties:
+                data:
+                  $ref: '#/definitions/grantRecord'
+              type: object
+        "401":
+          description: missing/invalid auth token
+          schema:
+            $ref: '#/definitions/Payload'
+        "403":
+          description: roles.manage required
+          schema:
+            $ref: '#/definitions/Payload'
+        "404":
+          description: role, member or webhook not found
+          schema:
+            $ref: '#/definitions/Payload'
+        "409":
+          description: the member already holds this role on this scope
+          schema:
+            $ref: '#/definitions/Payload'
+        "422":
+          description: validation failed, the target is the owner, or the role has
+            no webhook capability for an endpoint grant
+          schema:
+            $ref: '#/definitions/Payload'
+      security:
+      - BearerAuth: []
+      summary: Grant a custom role to a member
+      tags:
+      - organization
+  /organizations/{organizationID}/roles/{roleID}/grants/{grantID}:
+    delete:
+      description: Owner only.
+      parameters:
+      - description: Organization ID
+        in: path
+        name: organizationID
+        required: true
+        type: string
+      - description: Role ID
+        in: path
+        name: roleID
+        required: true
+        type: string
+      - description: Grant ID
+        in: path
+        name: grantID
+        required: true
+        type: string
+      responses:
+        "204":
+          description: no content
+        "401":
+          description: missing/invalid auth token
+          schema:
+            $ref: '#/definitions/Payload'
+        "403":
+          description: roles.manage required
+          schema:
+            $ref: '#/definitions/Payload'
+        "404":
+          description: grant not found
+          schema:
+            $ref: '#/definitions/Payload'
+      security:
+      - BearerAuth: []
+      summary: Revoke one grant of a custom role
+      tags:
+      - organization
   /organizations/{organizationID}/settings:
     patch:
       consumes:
@@ -4361,7 +4768,10 @@ paths:
       - organization
   /organizations/{organizationID}/webhooks:
     get:
-      description: Owner only. Includes 24h delivery health per endpoint.
+      description: |-
+        Every endpoint for a caller who may view webhooks organization-wide; only the
+        granted endpoints for a caller whose custom role covers single endpoints.
+        Includes 24h delivery health per endpoint.
       parameters:
       - description: Organization ID
         in: path
@@ -4387,7 +4797,7 @@ paths:
           schema:
             $ref: '#/definitions/Payload'
         "403":
-          description: owner role required
+          description: no webhooks.view on the organization or any endpoint
           schema:
             $ref: '#/definitions/Payload'
       security:
@@ -4398,8 +4808,8 @@ paths:
     post:
       consumes:
       - application/json
-      description: Owner only. The signing secret is returned once, in this response
-        only — it is never re-fetchable.
+      description: Owner, or a custom role holding webhooks.manage on the whole organization.
+        The signing secret is returned once, in this response only — it is never re-fetchable.
       parameters:
       - description: Organization ID
         in: path
@@ -4446,7 +4856,7 @@ paths:
           schema:
             $ref: '#/definitions/Payload'
         "403":
-          description: owner role required
+          description: webhooks.manage on the organization required
           schema:
             $ref: '#/definitions/Payload'
         "422":
@@ -4460,7 +4870,7 @@ paths:
       - organization
   /organizations/{organizationID}/webhooks/{webhookID}:
     delete:
-      description: Owner only.
+      description: Owner, or a custom role holding webhooks.manage on this endpoint.
       parameters:
       - description: Organization ID
         in: path
@@ -4480,7 +4890,7 @@ paths:
           schema:
             $ref: '#/definitions/Payload'
         "403":
-          description: owner role required
+          description: webhooks.manage on this endpoint required
           schema:
             $ref: '#/definitions/Payload'
         "404":
@@ -4495,7 +4905,7 @@ paths:
     patch:
       consumes:
       - application/json
-      description: Owner only.
+      description: Owner, or a custom role holding webhooks.manage on this endpoint.
       parameters:
       - description: Organization ID
         in: path
@@ -4530,7 +4940,7 @@ paths:
           schema:
             $ref: '#/definitions/Payload'
         "403":
-          description: owner role required
+          description: webhooks.manage on this endpoint required
           schema:
             $ref: '#/definitions/Payload'
         "422":
@@ -4545,7 +4955,7 @@ paths:
   /organizations/{organizationID}/webhooks/{webhookID}/deliveries:
     get:
       description: Cursor-paginated delivery attempts for an endpoint, optionally
-        filtered. Owner only.
+        filtered. Owner, or a custom role holding webhooks.view on this endpoint.
       parameters:
       - description: Organization ID
         in: path
@@ -4596,7 +5006,7 @@ paths:
           schema:
             $ref: '#/definitions/Payload'
         "403":
-          description: owner role required
+          description: webhooks.view on this endpoint required
           schema:
             $ref: '#/definitions/Payload'
         "404":
@@ -4634,7 +5044,7 @@ paths:
           schema:
             $ref: '#/definitions/Payload'
         "403":
-          description: owner role required
+          description: webhooks.manage on this endpoint required
           schema:
             $ref: '#/definitions/Payload'
         "404":
@@ -4682,7 +5092,7 @@ paths:
           schema:
             $ref: '#/definitions/Payload'
         "403":
-          description: owner role required
+          description: webhooks.manage on this endpoint required
           schema:
             $ref: '#/definitions/Payload'
         "404":
@@ -4696,7 +5106,8 @@ paths:
       - organization
   /organizations/{organizationID}/webhooks/{webhookID}/rotate-secret:
     post:
-      description: Owner only. The new secret is returned once, in this response only.
+      description: Owner, or a custom role holding webhooks.manage on this endpoint.
+        The new secret is returned once, in this response only.
       parameters:
       - description: Organization ID
         in: path
@@ -4732,7 +5143,7 @@ paths:
           schema:
             $ref: '#/definitions/Payload'
         "403":
-          description: owner role required
+          description: webhooks.manage on this endpoint required
           schema:
             $ref: '#/definitions/Payload'
       security:
@@ -4742,8 +5153,9 @@ paths:
       - organization
   /organizations/{organizationID}/webhooks/{webhookID}/test-event:
     post:
-      description: Owner only. Fires a synthetic delivery to verify the endpoint is
-        reachable and correctly signed.
+      description: Owner, or a custom role holding webhooks.manage on this endpoint.
+        Fires a synthetic delivery to verify the endpoint is reachable and correctly
+        signed.
       parameters:
       - description: Organization ID
         in: path
@@ -4777,7 +5189,7 @@ paths:
           schema:
             $ref: '#/definitions/Payload'
         "403":
-          description: owner role required
+          description: webhooks.manage on this endpoint required
           schema:
             $ref: '#/definitions/Payload'
       security:

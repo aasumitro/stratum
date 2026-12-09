@@ -41,7 +41,7 @@ func auditLogFilter(c *gin.Context) (audit.Filter, bool) {
 
 // auditLog godoc
 // @Summary      List organization audit log entries
-// @Description  Page-based (limit/page) unless a cursor is supplied, in which case it switches to cursor pagination. Filterable by actor/action/resource/from/to. Admin/owner only.
+// @Description  Page-based (limit/page) unless a cursor is supplied, in which case it switches to cursor pagination. Filterable by actor/action/resource/from/to. Needs auditLog.view: admin and up, or a custom role holding it.
 // @Tags         organization
 // @Produce      json
 // @Security     BearerAuth
@@ -56,7 +56,7 @@ func auditLogFilter(c *gin.Context) (audit.Filter, bool) {
 // @Param        from            query     string  false  "RFC3339 lower bound on created_at"
 // @Param        to              query     string  false  "RFC3339 upper bound on created_at"
 // @Success      200             {object}  response.Payload{data=[]audit.EventRecord}
-// @Failure      403             {object}  response.Payload  "admin role required"
+// @Failure      403             {object}  response.Payload  "auditLog.view required"
 // @Failure      401             {object}  response.Payload  "missing/invalid auth token"
 // @Router       /organizations/{organizationID}/audit-log [get]
 func (h *handler) auditLog(c *gin.Context) {
@@ -99,7 +99,7 @@ func (h *handler) auditLog(c *gin.Context) {
 
 // exportAuditLog godoc
 // @Summary      Export organization audit log as CSV
-// @Description  Streams the organization's audit log as a CSV attachment, filterable by actor/action/resource/from/to. Admin/owner only.
+// @Description  Streams the organization's audit log as a CSV attachment, filterable by actor/action/resource/from/to. Needs auditLog.view: admin and up, or a custom role holding it.
 // @Tags         organization
 // @Produce      text/csv
 // @Security     BearerAuth
@@ -111,7 +111,7 @@ func (h *handler) auditLog(c *gin.Context) {
 // @Param        from            query  string  false  "RFC3339 lower bound on created_at"
 // @Param        to              query  string  false  "RFC3339 upper bound on created_at"
 // @Success      200             {file}  file
-// @Failure      403             {object}  response.Payload  "admin role required"
+// @Failure      403             {object}  response.Payload  "auditLog.view required"
 // @Failure      401             {object}  response.Payload  "missing/invalid auth token"
 // @Router       /organizations/{organizationID}/audit-log/export [get]
 func (h *handler) exportAuditLog(c *gin.Context) {

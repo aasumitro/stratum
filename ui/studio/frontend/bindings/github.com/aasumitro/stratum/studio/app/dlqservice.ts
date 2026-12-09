@@ -40,8 +40,8 @@ export function PurgeQueue(
  * The consume and republish are two separate, unlinked API calls. If republish
  * fails after the message has already been consumed (removed from the DLQ), the
  * returned RequeueResult carries the consumed message (Requeued: false, Lost: ...)
- * instead of losing it silently — the error return is reserved for failures
- * before anything was consumed, where there is nothing to recover.
+ * instead of losing it silently. An error return means there is no message to hand
+ * back: nothing was consumed, or the broker's answer to the consume never arrived.
  */
 export function RequeueMessage(
   projectID: string,

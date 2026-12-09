@@ -1847,6 +1847,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
+                "description": "Includes the caller's access: their built-in role, the capabilities they hold on the whole\norganization, and the ones they hold on single resources by id.",
                 "produces": [
                     "application/json"
                 ],
@@ -1875,7 +1876,7 @@ const docTemplate = `{
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "$ref": "#/definitions/organizationRecord"
+                                            "$ref": "#/definitions/organizationDetail"
                                         }
                                     }
                                 }
@@ -2016,7 +2017,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Page-based (limit/page) unless a cursor is supplied, in which case it switches to cursor pagination. Filterable by actor/action/resource/from/to. Admin/owner only.",
+                "description": "Page-based (limit/page) unless a cursor is supplied, in which case it switches to cursor pagination. Filterable by actor/action/resource/from/to. Needs auditLog.view: admin and up, or a custom role holding it.",
                 "produces": [
                     "application/json"
                 ],
@@ -2116,7 +2117,7 @@ const docTemplate = `{
                         }
                     },
                     "403": {
-                        "description": "admin role required",
+                        "description": "auditLog.view required",
                         "schema": {
                             "$ref": "#/definitions/Payload"
                         }
@@ -2131,7 +2132,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Streams the organization's audit log as a CSV attachment, filterable by actor/action/resource/from/to. Admin/owner only.",
+                "description": "Streams the organization's audit log as a CSV attachment, filterable by actor/action/resource/from/to. Needs auditLog.view: admin and up, or a custom role holding it.",
                 "produces": [
                     "text/csv"
                 ],
@@ -2198,7 +2199,7 @@ const docTemplate = `{
                         }
                     },
                     "403": {
-                        "description": "admin role required",
+                        "description": "auditLog.view required",
                         "schema": {
                             "$ref": "#/definitions/Payload"
                         }
@@ -4749,6 +4750,445 @@ const docTemplate = `{
                 }
             }
         },
+        "/organizations/{organizationID}/roles": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Owner only. Every custom role with its grants, the capabilities a role may hold, the ones that\napply to a single webhook endpoint, and the role limit.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "organization"
+                ],
+                "summary": "List custom roles",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Organization ID",
+                        "name": "organizationID",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/Payload"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/rolesView"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "missing/invalid auth token",
+                        "schema": {
+                            "$ref": "#/definitions/Payload"
+                        }
+                    },
+                    "403": {
+                        "description": "roles.manage required",
+                        "schema": {
+                            "$ref": "#/definitions/Payload"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Owner only. A name of 1-50 characters after trimming, unique in the organization ignoring case and not\nowner/admin/member, and 1-4 capabilities from the grantable set; webhooks.manage needs webhooks.view.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "organization"
+                ],
+                "summary": "Create a custom role",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Organization ID",
+                        "name": "organizationID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Role",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/roleRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/Payload"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/roleRecord"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "missing/invalid auth token",
+                        "schema": {
+                            "$ref": "#/definitions/Payload"
+                        }
+                    },
+                    "403": {
+                        "description": "roles.manage required",
+                        "schema": {
+                            "$ref": "#/definitions/Payload"
+                        }
+                    },
+                    "409": {
+                        "description": "a role with this name exists",
+                        "schema": {
+                            "$ref": "#/definitions/Payload"
+                        }
+                    },
+                    "422": {
+                        "description": "invalid name or capabilities, reserved name, or the role limit reached",
+                        "schema": {
+                            "$ref": "#/definitions/Payload"
+                        }
+                    }
+                }
+            }
+        },
+        "/organizations/{organizationID}/roles/{roleID}": {
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Owner only. Deletes every grant of the role too.",
+                "tags": [
+                    "organization"
+                ],
+                "summary": "Delete a custom role",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Organization ID",
+                        "name": "organizationID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Role ID",
+                        "name": "roleID",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "no content"
+                    },
+                    "401": {
+                        "description": "missing/invalid auth token",
+                        "schema": {
+                            "$ref": "#/definitions/Payload"
+                        }
+                    },
+                    "403": {
+                        "description": "roles.manage required",
+                        "schema": {
+                            "$ref": "#/definitions/Payload"
+                        }
+                    },
+                    "404": {
+                        "description": "role not found",
+                        "schema": {
+                            "$ref": "#/definitions/Payload"
+                        }
+                    }
+                }
+            },
+            "patch": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Owner only. The same rules as create. A role granted on a webhook endpoint must keep a webhook\ncapability. Every grantee's access changes within 10 seconds.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "organization"
+                ],
+                "summary": "Replace a custom role's name and capabilities",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Organization ID",
+                        "name": "organizationID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Role ID",
+                        "name": "roleID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Role",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/roleRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/Payload"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/roleRecord"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "missing/invalid auth token",
+                        "schema": {
+                            "$ref": "#/definitions/Payload"
+                        }
+                    },
+                    "403": {
+                        "description": "roles.manage required",
+                        "schema": {
+                            "$ref": "#/definitions/Payload"
+                        }
+                    },
+                    "404": {
+                        "description": "role not found",
+                        "schema": {
+                            "$ref": "#/definitions/Payload"
+                        }
+                    },
+                    "409": {
+                        "description": "a role with this name exists",
+                        "schema": {
+                            "$ref": "#/definitions/Payload"
+                        }
+                    },
+                    "422": {
+                        "description": "invalid name or capabilities, reserved name, or the role no longer applies to an endpoint it is granted on",
+                        "schema": {
+                            "$ref": "#/definitions/Payload"
+                        }
+                    }
+                }
+            }
+        },
+        "/organizations/{organizationID}/roles/{roleID}/grants": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Owner only. Without webhook_endpoint_id the role applies to the whole organization; with it, only the\nrole's webhook capabilities apply, on that endpoint alone. The owner cannot be granted a role.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "organization"
+                ],
+                "summary": "Grant a custom role to a member",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Organization ID",
+                        "name": "organizationID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Role ID",
+                        "name": "roleID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Grant",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/grantRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/Payload"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/grantRecord"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "missing/invalid auth token",
+                        "schema": {
+                            "$ref": "#/definitions/Payload"
+                        }
+                    },
+                    "403": {
+                        "description": "roles.manage required",
+                        "schema": {
+                            "$ref": "#/definitions/Payload"
+                        }
+                    },
+                    "404": {
+                        "description": "role, member or webhook not found",
+                        "schema": {
+                            "$ref": "#/definitions/Payload"
+                        }
+                    },
+                    "409": {
+                        "description": "the member already holds this role on this scope",
+                        "schema": {
+                            "$ref": "#/definitions/Payload"
+                        }
+                    },
+                    "422": {
+                        "description": "validation failed, the target is the owner, or the role has no webhook capability for an endpoint grant",
+                        "schema": {
+                            "$ref": "#/definitions/Payload"
+                        }
+                    }
+                }
+            }
+        },
+        "/organizations/{organizationID}/roles/{roleID}/grants/{grantID}": {
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Owner only.",
+                "tags": [
+                    "organization"
+                ],
+                "summary": "Revoke one grant of a custom role",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Organization ID",
+                        "name": "organizationID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Role ID",
+                        "name": "roleID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Grant ID",
+                        "name": "grantID",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "no content"
+                    },
+                    "401": {
+                        "description": "missing/invalid auth token",
+                        "schema": {
+                            "$ref": "#/definitions/Payload"
+                        }
+                    },
+                    "403": {
+                        "description": "roles.manage required",
+                        "schema": {
+                            "$ref": "#/definitions/Payload"
+                        }
+                    },
+                    "404": {
+                        "description": "grant not found",
+                        "schema": {
+                            "$ref": "#/definitions/Payload"
+                        }
+                    }
+                }
+            }
+        },
         "/organizations/{organizationID}/settings": {
             "patch": {
                 "security": [
@@ -4970,7 +5410,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Owner only. Includes 24h delivery health per endpoint.",
+                "description": "Every endpoint for a caller who may view webhooks organization-wide; only the\ngranted endpoints for a caller whose custom role covers single endpoints.\nIncludes 24h delivery health per endpoint.",
                 "produces": [
                     "application/json"
                 ],
@@ -5016,7 +5456,7 @@ const docTemplate = `{
                         }
                     },
                     "403": {
-                        "description": "owner role required",
+                        "description": "no webhooks.view on the organization or any endpoint",
                         "schema": {
                             "$ref": "#/definitions/Payload"
                         }
@@ -5029,7 +5469,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Owner only. The signing secret is returned once, in this response only — it is never re-fetchable.",
+                "description": "Owner, or a custom role holding webhooks.manage on the whole organization. The signing secret is returned once, in this response only — it is never re-fetchable.",
                 "consumes": [
                     "application/json"
                 ],
@@ -5110,7 +5550,7 @@ const docTemplate = `{
                         }
                     },
                     "403": {
-                        "description": "owner role required",
+                        "description": "webhooks.manage on the organization required",
                         "schema": {
                             "$ref": "#/definitions/Payload"
                         }
@@ -5131,7 +5571,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Owner only.",
+                "description": "Owner, or a custom role holding webhooks.manage on this endpoint.",
                 "tags": [
                     "organization"
                 ],
@@ -5163,7 +5603,7 @@ const docTemplate = `{
                         }
                     },
                     "403": {
-                        "description": "owner role required",
+                        "description": "webhooks.manage on this endpoint required",
                         "schema": {
                             "$ref": "#/definitions/Payload"
                         }
@@ -5182,7 +5622,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Owner only.",
+                "description": "Owner, or a custom role holding webhooks.manage on this endpoint.",
                 "consumes": [
                     "application/json"
                 ],
@@ -5244,7 +5684,7 @@ const docTemplate = `{
                         }
                     },
                     "403": {
-                        "description": "owner role required",
+                        "description": "webhooks.manage on this endpoint required",
                         "schema": {
                             "$ref": "#/definitions/Payload"
                         }
@@ -5265,7 +5705,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Cursor-paginated delivery attempts for an endpoint, optionally filtered. Owner only.",
+                "description": "Cursor-paginated delivery attempts for an endpoint, optionally filtered. Owner, or a custom role holding webhooks.view on this endpoint.",
                 "produces": [
                     "application/json"
                 ],
@@ -5348,7 +5788,7 @@ const docTemplate = `{
                         }
                     },
                     "403": {
-                        "description": "owner role required",
+                        "description": "webhooks.view on this endpoint required",
                         "schema": {
                             "$ref": "#/definitions/Payload"
                         }
@@ -5424,7 +5864,7 @@ const docTemplate = `{
                         }
                     },
                     "403": {
-                        "description": "owner role required",
+                        "description": "webhooks.manage on this endpoint required",
                         "schema": {
                             "$ref": "#/definitions/Payload"
                         }
@@ -5483,7 +5923,7 @@ const docTemplate = `{
                         }
                     },
                     "403": {
-                        "description": "owner role required",
+                        "description": "webhooks.manage on this endpoint required",
                         "schema": {
                             "$ref": "#/definitions/Payload"
                         }
@@ -5504,7 +5944,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Owner only. The new secret is returned once, in this response only.",
+                "description": "Owner, or a custom role holding webhooks.manage on this endpoint. The new secret is returned once, in this response only.",
                 "produces": [
                     "application/json"
                 ],
@@ -5565,7 +6005,7 @@ const docTemplate = `{
                         }
                     },
                     "403": {
-                        "description": "owner role required",
+                        "description": "webhooks.manage on this endpoint required",
                         "schema": {
                             "$ref": "#/definitions/Payload"
                         }
@@ -5580,7 +6020,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Owner only. Fires a synthetic delivery to verify the endpoint is reachable and correctly signed.",
+                "description": "Owner, or a custom role holding webhooks.manage on this endpoint. Fires a synthetic delivery to verify the endpoint is reachable and correctly signed.",
                 "produces": [
                     "application/json"
                 ],
@@ -5638,7 +6078,7 @@ const docTemplate = `{
                         }
                     },
                     "403": {
-                        "description": "owner role required",
+                        "description": "webhooks.manage on this endpoint required",
                         "schema": {
                             "$ref": "#/definitions/Payload"
                         }
@@ -6019,6 +6459,29 @@ const docTemplate = `{
         }
     },
     "definitions": {
+        "Access": {
+            "type": "object",
+            "properties": {
+                "capabilities": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "resources": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    }
+                },
+                "role": {
+                    "type": "string"
+                }
+            }
+        },
         "AddonInfo": {
             "type": "object",
             "properties": {
@@ -6687,6 +7150,40 @@ const docTemplate = `{
                 }
             }
         },
+        "grantRecord": {
+            "type": "object",
+            "properties": {
+                "auth_sub": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "role_id": {
+                    "type": "string"
+                },
+                "webhook_endpoint_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "grantRequest": {
+            "type": "object",
+            "required": [
+                "auth_sub"
+            ],
+            "properties": {
+                "auth_sub": {
+                    "type": "string"
+                },
+                "webhook_endpoint_id": {
+                    "type": "string"
+                }
+            }
+        },
         "historyView": {
             "type": "object",
             "properties": {
@@ -7182,6 +7679,62 @@ const docTemplate = `{
                 }
             }
         },
+        "organizationDetail": {
+            "type": "object",
+            "properties": {
+                "access": {
+                    "$ref": "#/definitions/Access"
+                },
+                "country_code": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "invite_code": {
+                    "type": "string"
+                },
+                "invite_code_enabled": {
+                    "type": "boolean"
+                },
+                "locale": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "owner_id": {
+                    "type": "string"
+                },
+                "settings": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "slug": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "suspended_at": {
+                    "type": "string"
+                },
+                "suspended_reason": {
+                    "type": "string"
+                },
+                "timezone": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
         "organizationRecord": {
             "type": "object",
             "properties": {
@@ -7420,6 +7973,75 @@ const docTemplate = `{
             "properties": {
                 "token": {
                     "type": "string"
+                }
+            }
+        },
+        "roleRecord": {
+            "type": "object",
+            "properties": {
+                "capabilities": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "grants": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/grantRecord"
+                    }
+                },
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                }
+            }
+        },
+        "roleRequest": {
+            "type": "object",
+            "required": [
+                "name"
+            ],
+            "properties": {
+                "capabilities": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "name": {
+                    "type": "string"
+                }
+            }
+        },
+        "rolesView": {
+            "type": "object",
+            "properties": {
+                "grantable": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "limit": {
+                    "type": "integer"
+                },
+                "roles": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/roleRecord"
+                    }
+                },
+                "webhook_capabilities": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },

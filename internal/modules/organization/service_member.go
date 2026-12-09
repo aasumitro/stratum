@@ -195,12 +195,16 @@ func (s *service) updateMemberRole(ctx context.Context, organizationID, authSub,
 	return nil
 }
 
-// getMemberRole backs the organization middleware's authorization lookup
+// getMemberAccess backs the organization middleware's authorization lookup
 // (via contracts.OrganizationReader), which runs before any organization
 // scope exists — so it reads through the unscoped pool, by its explicit
 // (organization, member) predicate.
-func (s *service) getMemberRole(ctx context.Context, organizationID, authSub string) (string, error) {
-	return s.repo.getMemberRole(ctx, s.unscoped(), organizationID, authSub)
+func (s *service) getMemberAccess(ctx context.Context, organizationID, authSub string) (contracts.Access, error) {
+	role, grants, err := s.repo.getMemberAccess(ctx, s.unscoped(), organizationID, authSub)
+	if err != nil {
+		return contracts.Access{}, err
+	}
+	return newAccess(role, grants), nil
 }
 
 // suspendMember revokes a member's access to one organization without
@@ -493,6 +497,11 @@ func (s *service) transferOwnership(ctx context.Context, organizationID, current
 		}
 		if !promoted {
 			return errTransferTargetNotMember
+		}
+		// The owner holds every capability, so grants would only lie dormant and come back
+		// when ownership moves on.
+		if err := s.repo.deleteMemberGrants(ctx, tx, organizationID, newOwnerAuthSub); err != nil {
+			return fmt.Errorf("organization.transferOwnership: %w", err)
 		}
 		return events.Enqueue(ctx, tx, events.ExchangeOrganization, events.RoutingKeyOwnershipTransferred, "organization", organizationID,
 			events.OwnershipTransferred{OrganizationID: organizationID, PreviousOwner: currentOwner, NewOwner: newOwnerAuthSub})

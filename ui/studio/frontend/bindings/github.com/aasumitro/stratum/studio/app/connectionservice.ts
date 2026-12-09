@@ -12,10 +12,19 @@ export function TestDatabase(dsn: string): $CancellablePromise<void> {
   return $Call.ByID(1963094079, dsn)
 }
 
+/**
+ * TestMQ checks the broker the two ways a login can fail: the AMQP port, and the
+ * management API, which is the one Studio works through and which refuses a login
+ * without a management tag.
+ */
 export function TestMQ(dsn: string): $CancellablePromise<void> {
   return $Call.ByID(3404054996, dsn)
 }
 
+/**
+ * TestRedis logs in with the DSN's credentials and pings. Without a user name that is
+ * the default user, which everyone shares.
+ */
 export function TestRedis(dsn: string): $CancellablePromise<void> {
   return $Call.ByID(2444768209, dsn)
 }

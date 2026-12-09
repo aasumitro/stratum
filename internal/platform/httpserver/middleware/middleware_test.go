@@ -96,47 +96,56 @@ func TestRequireMFAIfEnabled_FailsClosed_OnLookupError(t *testing.T) {
 	}
 }
 
-// --- RequireRole ---
+// --- RequireCapability ---
 
-func makeRoleEngine(callerRole string, allowed ...string) *gin.Engine {
+func makeCapabilityEngine(access *contracts.Access, capability contracts.Capability, resourceParam string) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	e := gin.New()
 	e.Use(func(c *gin.Context) {
-		if callerRole != "" {
-			c.Set("organization.role", callerRole)
+		if access != nil {
+			middleware.SetAccess(c, *access)
 		}
 		c.Next()
 	})
-	e.GET("/test", middleware.RequireRole(allowed...), func(c *gin.Context) {
+	e.GET("/test/:webhookID", middleware.RequireCapability(capability, resourceParam), func(c *gin.Context) {
 		c.Status(http.StatusOK)
 	})
 	return e
 }
 
-func TestRequireRole_Allows_MatchingRole(t *testing.T) {
-	e := makeRoleEngine("owner", "owner", "admin")
-	w := httptest.NewRecorder()
-	e.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/test", nil))
-	if w.Code != http.StatusOK {
-		t.Errorf("want 200, got %d", w.Code)
+func TestRequireCapability(t *testing.T) {
+	member := &contracts.Access{
+		Role:         contracts.RoleMember,
+		Capabilities: []contracts.Capability{contracts.CapAuditLogView},
+		Resources:    map[string][]contracts.Capability{"wh-1": {contracts.CapWebhooksManage, contracts.CapWebhooksView}},
 	}
-}
-
-func TestRequireRole_Rejects_WrongRole(t *testing.T) {
-	e := makeRoleEngine("member", "owner", "admin")
-	w := httptest.NewRecorder()
-	e.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/test", nil))
-	if w.Code != http.StatusForbidden {
-		t.Errorf("want 403, got %d", w.Code)
+	cases := []struct {
+		name          string
+		access        *contracts.Access
+		capability    contracts.Capability
+		resourceParam string
+		path          string
+		want          int
+	}{
+		{"held on the organization", member, contracts.CapAuditLogView, "", "/test/wh-2", http.StatusOK},
+		{"not held", member, contracts.CapBillingManage, "", "/test/wh-1", http.StatusForbidden},
+		{"held on the named resource", member, contracts.CapWebhooksManage, "webhookID", "/test/wh-1", http.StatusOK},
+		{"held on another resource", member, contracts.CapWebhooksManage, "webhookID", "/test/wh-2", http.StatusForbidden},
+		{"a resource grant is not organization-wide", member, contracts.CapWebhooksManage, "", "/test/wh-1", http.StatusForbidden},
+		{"no access in context", nil, contracts.CapMembersView, "", "/test/wh-1", http.StatusForbidden},
 	}
-}
-
-func TestRequireRole_Rejects_NoRole(t *testing.T) {
-	e := makeRoleEngine("", "owner")
-	w := httptest.NewRecorder()
-	e.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/test", nil))
-	if w.Code != http.StatusForbidden {
-		t.Errorf("want 403, got %d", w.Code)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			makeCapabilityEngine(tc.access, tc.capability, tc.resourceParam).
+				ServeHTTP(w, httptest.NewRequest(http.MethodGet, tc.path, nil))
+			if w.Code != tc.want {
+				t.Fatalf("want %d, got %d", tc.want, w.Code)
+			}
+			if tc.want == http.StatusForbidden && strings.TrimSpace(w.Body.String()) != `{"error":"insufficient permissions"}` {
+				t.Errorf("denial body = %s", w.Body)
+			}
+		})
 	}
 }
 
@@ -152,8 +161,11 @@ type stubWsReader struct {
 func (s stubWsReader) GetOrganizationByID(_ context.Context, _ string) (*contracts.OrganizationInfo, error) {
 	return s.ws, s.wsErr
 }
-func (s stubWsReader) GetMemberRole(_ context.Context, _, _ string) (string, error) {
-	return s.role, s.roleErr
+func (s stubWsReader) GetMemberAccess(_ context.Context, _, _ string) (contracts.Access, error) {
+	if s.roleErr != nil || s.role == "" {
+		return contracts.Access{}, s.roleErr
+	}
+	return contracts.Access{Role: s.role, Capabilities: contracts.BuiltInCapabilities(s.role)}, nil
 }
 func (s stubWsReader) ListMemberAuthSubs(_ context.Context, _ string) ([]string, error) {
 	return nil, nil
@@ -248,7 +260,7 @@ func TestOrganizationMiddleware_NotMember_RoleWithNotFoundIsForbidden(t *testing
 
 func TestOrganizationMiddleware_NotMember(t *testing.T) {
 	ws := &contracts.OrganizationInfo{ID: "ws-01", Status: "active"}
-	e := makeOrganizationEngine(stubWsReader{ws: ws, roleErr: fmt.Errorf("organization.getMemberRole: %w", pgx.ErrNoRows)})
+	e := makeOrganizationEngine(stubWsReader{ws: ws, roleErr: fmt.Errorf("organization.getMemberAccess: %w", pgx.ErrNoRows)})
 	w := httptest.NewRecorder()
 	e.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/organizations/ws-01/test", nil))
 	if w.Code != http.StatusForbidden {

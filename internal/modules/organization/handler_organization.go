@@ -5,6 +5,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/aasumitro/stratum/internal/contracts"
 	"github.com/aasumitro/stratum/internal/platform/audit"
 	"github.com/aasumitro/stratum/internal/platform/geoip"
 	"github.com/aasumitro/stratum/internal/platform/httpserver/middleware"
@@ -110,19 +111,29 @@ func (h *handler) listOrganizations(c *gin.Context) {
 // @Produce      json
 // @Security     BearerAuth
 // @Param        organizationID  path      string  true  "Organization ID"
-// @Success      200             {object}  response.Payload{data=organizationRecord}
+// @Description  Includes the caller's access: their built-in role, the capabilities they hold on the whole
+// @Description  organization, and the ones they hold on single resources by id.
+// @Success      200             {object}  response.Payload{data=organizationDetail}
 // @Failure      404             {object}  response.Payload  "organization not found"
 // @Failure      401             {object}  response.Payload  "missing/invalid auth token"
 // @Router       /organizations/{organizationID} [get]
 func (h *handler) getOrganization(c *gin.Context) {
 	ws, _ := middleware.OrganizationFromContext(c)
+	access, _ := middleware.AccessFromContext(c)
 
 	t, err := h.svc.getOrganization(c.Request.Context(), ws.ID)
 	if err != nil {
 		response.FromError(c, err)
 		return
 	}
-	response.Success(t).JSON(c, http.StatusOK)
+	response.Success(organizationDetail{organizationRecord: t, Access: access}).JSON(c, http.StatusOK)
+}
+
+// organizationDetail is an organization with the caller's access in it. Access differs per
+// caller, so it is never part of the organization record the cache shares.
+type organizationDetail struct {
+	*organizationRecord
+	Access contracts.Access `json:"access"`
 }
 
 type updateOrganizationRequest struct {

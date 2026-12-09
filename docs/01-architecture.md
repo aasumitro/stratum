@@ -43,7 +43,7 @@ Modules are wired together explicitly in `internal/app/bootstrap` (`api_modules.
 
 ## The request path
 
-Every API request passes through a middleware stack, in order: **tracing**, **request-id**, **recovery**, **CORS**, **security headers**, **body-size** (50 MB), then for `/api/v1` **audit** (log every mutation automatically), then per module **auth** (validate the JWT against Supabase's JWKS), **rate-limit** (per plan tier, keyed by the authenticated user), **organization** (resolve the active tenant and check membership), the **activation gate** on organization routes (refuse writes while the first invoice is unpaid), and per route **RBAC** (owner/admin/member), row-level-security scoping and **MFA** step-up. By the time a handler runs, identity, tenant, and permission are already established.
+Every API request passes through a middleware stack, in order: **tracing**, **request-id**, **recovery**, **CORS**, **security headers**, **body-size** (50 MB), then for `/api/v1` **audit** (log every mutation automatically), then per module **auth** (validate the JWT against Supabase's JWKS), **rate-limit** (per plan tier, keyed by the authenticated user), **organization** (resolve the active tenant and check membership), the **activation gate** on organization routes (refuse writes while the first invoice is unpaid), and per route **RBAC** (the capabilities the route needs, held through the built-in owner/admin/member role or a custom-role grant; `GET /webhooks` filters the list in its handler), row-level-security scoping and **MFA** step-up. By the time a handler runs, identity, tenant, and permission are already established.
 
 ## The platform layer
 

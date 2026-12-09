@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/aasumitro/stratum/internal/platform/db"
 )
 
@@ -248,6 +250,46 @@ func (r *repository) getMemberRole(ctx context.Context, q db.Querier, organizati
 		return "", fmt.Errorf("organization.getMemberRole: %w", err)
 	}
 	return role, nil
+}
+
+// getMemberAccess reads an active member's built-in role and every custom role granted to them,
+// in one query. A member with no grant is one row whose grant columns are NULL; no row at all
+// (not an active member) is pgx.ErrNoRows.
+func (r *repository) getMemberAccess(ctx context.Context, q db.Querier, organizationID, authSub string) (string, []roleGrant, error) {
+	rows, err := q.Query(ctx, `
+		SELECT m.role, COALESCE(g.webhook_endpoint_id::text, ''), r.capabilities
+		FROM organization.memberships m
+		LEFT JOIN organization.role_grants g ON g.organization_id = m.organization_id AND g.auth_sub = m.auth_sub
+		LEFT JOIN organization.roles r ON r.organization_id = g.organization_id AND r.id = g.role_id
+		WHERE m.organization_id = $1 AND m.auth_sub = $2 AND m.status = 'active'`,
+		organizationID, authSub,
+	)
+	if err != nil {
+		return "", nil, fmt.Errorf("organization.getMemberAccess: %w", err)
+	}
+	defer rows.Close()
+
+	var role string
+	var grants []roleGrant
+	found := false
+	for rows.Next() {
+		var endpointID string
+		var capabilities []string
+		if err := rows.Scan(&role, &endpointID, &capabilities); err != nil {
+			return "", nil, fmt.Errorf("organization.getMemberAccess: scan: %w", err)
+		}
+		found = true
+		if capabilities != nil {
+			grants = append(grants, roleGrant{webhookEndpointID: endpointID, capabilities: toCapabilities(capabilities)})
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return "", nil, fmt.Errorf("organization.getMemberAccess: %w", err)
+	}
+	if !found {
+		return "", nil, fmt.Errorf("organization.getMemberAccess: %w", pgx.ErrNoRows)
+	}
+	return role, grants, nil
 }
 
 // lockActiveMemberRole reads an active member's role and locks the membership

@@ -64,6 +64,7 @@ type SupportOrganization struct {
 	BillingStatus string
 	TrialEnd      *time.Time
 	PeriodEnd     *time.Time
+	CustomRoles   []string
 }
 
 type SupportInvoice struct {
@@ -110,7 +111,13 @@ func GetSupportUserOrganizations(ctx context.Context, pool *pgxpool.Pool, authSu
 			COALESCE(p.name, '')        AS plan_name,
 			COALESCE(s.status, '')      AS billing_status,
 			s.trial_end,
-			s.period_end
+			s.period_end,
+			COALESCE((
+				SELECT array_agg(DISTINCT r.name ORDER BY r.name)
+				FROM organization.role_grants g
+				JOIN organization.roles r ON r.organization_id = g.organization_id AND r.id = g.role_id
+				WHERE g.organization_id = t.id AND g.auth_sub = $1
+			), '{}') AS custom_roles
 		FROM organization.organizations t
 		JOIN organization.memberships m ON m.organization_id = t.id AND m.auth_sub = $1
 		LEFT JOIN billing.subscriptions s ON s.subject_id = t.id::text
@@ -129,7 +136,7 @@ func GetSupportUserOrganizations(ctx context.Context, pool *pgxpool.Pool, authSu
 		if err := rows.Scan(
 			&o.ID, &o.Name, &o.Slug, &o.Status,
 			&o.Role, &o.Plan, &o.PlanName, &o.BillingStatus,
-			&o.TrialEnd, &o.PeriodEnd,
+			&o.TrialEnd, &o.PeriodEnd, &o.CustomRoles,
 		); err != nil {
 			return nil, fmt.Errorf("query.GetSupportUserOrganizations: scan: %w", err)
 		}

@@ -16,6 +16,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -63,7 +64,16 @@ export function OrganizationRow({
             </span>
           </div>
         </TableCell>
-        <TableCell className="py-2">{roleBadge(organization.role)}</TableCell>
+        <TableCell className="py-2">
+          <div className="flex flex-wrap items-center gap-1">
+            {roleBadge(organization.role)}
+            {organization.custom_roles?.map((name) => (
+              <Badge key={name} variant="outline" className="text-xs">
+                {name}
+              </Badge>
+            ))}
+          </div>
+        </TableCell>
         <TableCell className="py-2 text-xs">
           {organization.plan_name || organization.plan || "—"}
         </TableCell>

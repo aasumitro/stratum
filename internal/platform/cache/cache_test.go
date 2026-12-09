@@ -190,9 +190,13 @@ func (r *countingOrgReader) GetOrganizationByID(_ context.Context, id string) (*
 	return &contracts.OrganizationInfo{ID: id, Name: r.name}, nil
 }
 
-func (r *countingOrgReader) GetMemberRole(_ context.Context, _, _ string) (string, error) {
+func (r *countingOrgReader) GetMemberAccess(_ context.Context, _, _ string) (contracts.Access, error) {
 	r.roleCalls++
-	return r.role, nil
+	return contracts.Access{
+		Role:         r.role,
+		Capabilities: contracts.BuiltInCapabilities(r.role),
+		Resources:    map[string][]contracts.Capability{"wh-1": {contracts.CapWebhooksView}},
+	}, nil
 }
 
 func TestCachedOrganizationReader_CachesAndInvalidates(t *testing.T) {
@@ -226,28 +230,31 @@ func TestCachedOrganizationReader_CachesAndInvalidates(t *testing.T) {
 	}
 }
 
-func TestCachedOrganizationReader_MemberRoleCache(t *testing.T) {
+func TestCachedOrganizationReader_MemberAccessCache(t *testing.T) {
 	client := testClient(t)
 	inner := &countingOrgReader{role: "member"}
 	c := cache.NewCachedOrganizationReader(inner, client)
 	ctx := t.Context()
 	orgID := "org-role-" + time.Now().Format("150405.000000")
 	sub := "sub-1"
-	c.InvalidateMemberRole(ctx, orgID, sub)
+	c.InvalidateMemberAccess(ctx, orgID, sub)
 
-	role, err := c.GetMemberRole(ctx, orgID, sub)
-	if err != nil || role != "member" {
-		t.Fatalf("GetMemberRole = (%q, %v)", role, err)
+	access, err := c.GetMemberAccess(ctx, orgID, sub)
+	if err != nil || access.Role != "member" {
+		t.Fatalf("GetMemberAccess = (%+v, %v)", access, err)
 	}
-	// second call cached
-	_, _ = c.GetMemberRole(ctx, orgID, sub)
+	// second call cached, and decoded to the same access
+	cached, _ := c.GetMemberAccess(ctx, orgID, sub)
 	if inner.roleCalls != 1 {
-		t.Errorf("role inner calls = %d, want 1", inner.roleCalls)
+		t.Errorf("access inner calls = %d, want 1", inner.roleCalls)
+	}
+	if !cached.Can(contracts.CapMembersView, "") || !cached.Can(contracts.CapWebhooksView, "wh-1") || cached.Can(contracts.CapWebhooksView, "") {
+		t.Errorf("cached access = %+v", cached)
 	}
 
-	c.InvalidateMemberRole(ctx, orgID, sub)
-	_, _ = c.GetMemberRole(ctx, orgID, sub)
+	c.InvalidateMemberAccess(ctx, orgID, sub)
+	_, _ = c.GetMemberAccess(ctx, orgID, sub)
 	if inner.roleCalls != 2 {
-		t.Errorf("after role invalidation inner calls = %d, want 2", inner.roleCalls)
+		t.Errorf("after access invalidation inner calls = %d, want 2", inner.roleCalls)
 	}
 }

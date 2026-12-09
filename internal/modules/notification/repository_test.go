@@ -584,8 +584,8 @@ type markReadOwnerReader struct{}
 func (markReadOwnerReader) GetOrganizationByID(_ context.Context, _ string) (*contracts.OrganizationInfo, error) {
 	return &contracts.OrganizationInfo{OwnerID: testAuthSubNotif}, nil
 }
-func (markReadOwnerReader) GetMemberRole(_ context.Context, _, _ string) (string, error) {
-	return "owner", nil
+func (markReadOwnerReader) GetMemberAccess(_ context.Context, _, _ string) (contracts.Access, error) {
+	return contracts.Access{Role: contracts.RoleOwner}, nil
 }
 func (markReadOwnerReader) ListMemberAuthSubs(_ context.Context, _ string) ([]string, error) {
 	return nil, nil
@@ -609,8 +609,8 @@ type stubNotifWsReader struct{}
 func (stubNotifWsReader) GetOrganizationByID(_ context.Context, _ string) (*contracts.OrganizationInfo, error) {
 	return &contracts.OrganizationInfo{OwnerID: "notif-owner-sub", Locale: "id"}, nil
 }
-func (stubNotifWsReader) GetMemberRole(_ context.Context, _, _ string) (string, error) {
-	return "member", nil
+func (stubNotifWsReader) GetMemberAccess(_ context.Context, _, _ string) (contracts.Access, error) {
+	return contracts.Access{Role: contracts.RoleMember}, nil
 }
 func (stubNotifWsReader) ListMemberAuthSubs(_ context.Context, _ string) ([]string, error) {
 	return nil, nil

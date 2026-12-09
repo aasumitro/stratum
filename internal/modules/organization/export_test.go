@@ -50,43 +50,42 @@ func NewHandlerEngineWith(ownerID, callerRole string) *gin.Engine {
 		c.Set("organization.organization", contracts.OrganizationInfo{
 			ID: "ws_01", Slug: "acme", Name: "Acme", Status: "active", OwnerID: ownerID,
 		})
-		c.Set("organization.role", callerRole)
+		middleware.SetAccess(c, contracts.Access{Role: callerRole, Capabilities: contracts.BuiltInCapabilities(callerRole)})
 		c.Next()
 	})
 	h := &handler{svc: nil, pool: nil, cacheInval: nil, countryResolver: nil}
-	ownerOnly := middleware.RequireRole(contracts.RoleOwner)
-	adminUp := middleware.RequireRole(contracts.RoleOwner, contracts.RoleAdmin)
+	need := func(c contracts.Capability) gin.HandlerFunc { return middleware.RequireCapability(c, "") }
 	// organization CRUD
 	e.POST("/organizations", h.createOrganization)
 	e.GET("/organizations", h.listOrganizations)
 	e.GET("/organizations/ws_01", h.getOrganization)
-	e.PATCH("/organizations/ws_01", ownerOnly, h.updateOrganization)
-	e.DELETE("/organizations/ws_01", ownerOnly, h.deleteOrganization)
-	e.PATCH("/organizations/ws_01/settings", ownerOnly, h.updateSettings)
-	e.POST("/organizations/ws_01/transfer", ownerOnly, h.transferOwnership)
-	e.POST("/organizations/ws_01/suspend", ownerOnly, h.suspendOrganization)
-	e.POST("/organizations/ws_01/unsuspend", ownerOnly, h.unsuspendOrganization)
+	e.PATCH("/organizations/ws_01", need(contracts.CapSettingsGeneralEdit), h.updateOrganization)
+	e.DELETE("/organizations/ws_01", need(contracts.CapSettingsDangerDelete), h.deleteOrganization)
+	e.PATCH("/organizations/ws_01/settings", need(contracts.CapSettingsGeneralEdit), need(contracts.CapSettingsSecurityEdit), h.updateSettings)
+	e.POST("/organizations/ws_01/transfer", need(contracts.CapSettingsDangerTransfer), h.transferOwnership)
+	e.POST("/organizations/ws_01/suspend", need(contracts.CapSettingsDangerSuspend), h.suspendOrganization)
+	e.POST("/organizations/ws_01/unsuspend", need(contracts.CapSettingsDangerSuspend), h.unsuspendOrganization)
 	// members
 	e.GET("/organizations/ws_01/members", h.listMembers)
-	e.POST("/organizations/ws_01/members", adminUp, h.addMember)
-	e.POST("/organizations/ws_01/members/import", adminUp, h.importMembers)
-	e.DELETE("/organizations/ws_01/members/:authSub", adminUp, h.removeMember)
-	e.PATCH("/organizations/ws_01/members/:authSub/role", adminUp, h.updateMemberRole)
+	e.POST("/organizations/ws_01/members", need(contracts.CapMembersManage), h.addMember)
+	e.POST("/organizations/ws_01/members/import", need(contracts.CapMembersManage), h.importMembers)
+	e.DELETE("/organizations/ws_01/members/:authSub", need(contracts.CapMembersManage), h.removeMember)
+	e.PATCH("/organizations/ws_01/members/:authSub/role", need(contracts.CapMembersManage), h.updateMemberRole)
 	// invitations
-	e.GET("/organizations/ws_01/invitations", adminUp, h.listInvitations)
-	e.POST("/organizations/ws_01/invitations", adminUp, h.createInvitation)
+	e.GET("/organizations/ws_01/invitations", need(contracts.CapInvitationsView), h.listInvitations)
+	e.POST("/organizations/ws_01/invitations", need(contracts.CapInvitationsManage), h.createInvitation)
 	e.GET("/invitations/preview", h.previewInvitation)
 	e.POST("/invitations/accept", h.acceptInvitation)
 	e.POST("/invitations/decline", h.declineInvitation)
 	e.POST("/invitations/request-new", h.requestNewInvitation)
 	e.GET("/me/invitations", h.listMyInvitations)
 	// invite code
-	e.PATCH("/organizations/ws_01/invite-code", ownerOnly, h.toggleInviteCode)
+	e.PATCH("/organizations/ws_01/invite-code", need(contracts.CapInvitationsManageCode), h.toggleInviteCode)
 	e.GET("/organizations/join/preview", h.previewInviteCode)
 	e.POST("/organizations/join", h.joinByCode)
 	// audit
-	e.GET("/organizations/ws_01/audit-log", adminUp, h.auditLog)
-	e.GET("/organizations/ws_01/audit-log/export", adminUp, h.exportAuditLog)
+	e.GET("/organizations/ws_01/audit-log", need(contracts.CapAuditLogView), h.auditLog)
+	e.GET("/organizations/ws_01/audit-log/export", need(contracts.CapAuditLogView), h.exportAuditLog)
 	return e
 }
 

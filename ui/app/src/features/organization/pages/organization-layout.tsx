@@ -89,6 +89,7 @@ export function OrganizationLayout() {
     hasBlockingInvoice,
     role,
     canViewBilling,
+    accessPending,
   } = usePermissions()
   const organization = wsData?.data
   const isSuspended = organization?.status === "suspended"
@@ -262,14 +263,23 @@ export function OrganizationLayout() {
   // send those visitors to Settings instead, same as a role-gated Settings
   // section simply not being in the DOM. Segment→allowed mirrors ORG_NAV's
   // own `allowed` fields, so a future nav item only needs an entry here.
+  // It waits for the caller's grants, which may open the segment.
   const isSegmentAllowed = currentSegment === "billing" ? canViewBilling : true
   useEffect(() => {
-    if (role === undefined || !currentSegment || isSegmentAllowed) return
+    if (role === undefined || accessPending) return
+    if (!currentSegment || isSegmentAllowed) return
     void navigate({
       to: "/organization/$organizationId/settings",
       params: { organizationId },
     })
-  }, [role, isSegmentAllowed, currentSegment, navigate, organizationId])
+  }, [
+    role,
+    accessPending,
+    isSegmentAllowed,
+    currentSegment,
+    navigate,
+    organizationId,
+  ])
 
   return (
     <div className="flex flex-1 flex-col gap-6">

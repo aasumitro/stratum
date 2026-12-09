@@ -72,7 +72,7 @@ func newAmendmentMFAEngine(pool *pgxpool.Pool, authSub, orgID string, aal2 bool)
 		c.Set("organization.organization", contracts.OrganizationInfo{
 			ID: orgID, Slug: "test-ws", Name: "Test WS", Status: "active", OwnerID: authSub,
 		})
-		c.Set("organization.role", contracts.RoleOwner)
+		middleware.SetAccess(c, contracts.Access{Role: contracts.RoleOwner, Capabilities: contracts.BuiltInCapabilities(contracts.RoleOwner)})
 		c.Next()
 	}
 	noopMW := func(c *gin.Context) { c.Next() }
