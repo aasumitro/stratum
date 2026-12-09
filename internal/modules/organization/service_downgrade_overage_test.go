@@ -235,7 +235,7 @@ func TestResolveDowngradeOverage_PublishesMemberRemovedEvents(t *testing.T) {
 	}
 }
 
-// fakeCacheInvalidator records every InvalidateMemberRole call so a test can
+// fakeCacheInvalidator records every InvalidateMemberAccess call so a test can
 // assert on it without a real Redis instance.
 type fakeCacheInvalidator struct {
 	invalidatedRoles []struct{ organizationID, authSub string }
@@ -243,14 +243,14 @@ type fakeCacheInvalidator struct {
 
 func (f *fakeCacheInvalidator) InvalidateOrganization(_ context.Context, _ string) {}
 
-func (f *fakeCacheInvalidator) InvalidateMemberRole(_ context.Context, organizationID, authSub string) {
+func (f *fakeCacheInvalidator) InvalidateMemberAccess(_ context.Context, organizationID, authSub string) {
 	f.invalidatedRoles = append(f.invalidatedRoles, struct{ organizationID, authSub string }{organizationID, authSub})
 }
 
 // TestResolveDowngradeOverage_InvalidatesRemovedMembersRoleCache confirms
 // the bulk downgrade path invalidates a removed member's cached RBAC role
 // too: removeMember's single-member path invalidates it immediately
-// (handler_member.go's h.invalidateRole), via the HTTP handler layer. The
+// (handler_member.go's h.invalidateAccess), via the HTTP handler layer. The
 // bulk downgrade path never goes through that handler at all — it's called
 // service-to-service from billing — so without this, a bulk-removed member
 // would keep cached access to the organization until the cache's own TTL

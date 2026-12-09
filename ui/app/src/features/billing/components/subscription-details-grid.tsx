@@ -16,6 +16,7 @@ const STATUS_BADGE: Record<string, string> = {
   trialing: "bg-sky-500/10 text-sky-600",
   cancelled: "bg-amber-500/10 text-amber-600",
   past_due: "bg-red-500/10 text-red-600",
+  grace: "bg-amber-500/10 text-amber-600",
   expired: "bg-destructive/10 text-destructive",
 }
 
@@ -62,10 +63,14 @@ export function SubscriptionDetailsGrid({
             {sub.scheduled_plan && (
               <div className="flex items-center gap-1.5">
                 <Badge variant="outline">
-                  {t("billing.downgrade.scheduledBadge", {
-                    plan: sub.scheduled_plan,
-                    date: formatDate(scheduledChangeDate(sub)),
-                  })}
+                  {sub.status === "grace"
+                    ? t("billing.downgrade.scheduledGraceBadge", {
+                        plan: sub.scheduled_plan,
+                      })
+                    : t("billing.downgrade.scheduledBadge", {
+                        plan: sub.scheduled_plan,
+                        date: formatDate(scheduledChangeDate(sub)),
+                      })}
                 </Badge>
                 {isOwner && !scheduledChangeLocked(sub) && (
                   <Button

@@ -11,6 +11,7 @@ import (
 const (
 	maxLogoSize       = 2 << 20 // 2 MB
 	settingAllowedIPs = "allowed_ips"
+	settingRequireMFA = "require_mfa"
 )
 
 type handler struct {
@@ -26,8 +27,8 @@ func (h *handler) invalidateOrg(c *gin.Context, organizationID string) {
 	}
 }
 
-func (h *handler) invalidateRole(c *gin.Context, organizationID, authSub string) {
+func (h *handler) invalidateAccess(c *gin.Context, organizationID, authSub string) {
 	if h.cacheInval != nil {
-		h.cacheInval.InvalidateMemberRole(c.Request.Context(), organizationID, authSub)
+		h.cacheInval.InvalidateMemberAccess(c.Request.Context(), organizationID, authSub)
 	}
 }

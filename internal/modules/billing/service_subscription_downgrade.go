@@ -69,8 +69,9 @@ func (s *service) downgradeSubscription(
 }
 
 // downgradeInTx is downgradeSubscription's database part, run inside its
-// transaction. An active or past_due subscription only schedules the
-// downgrade: nothing is resolved until the period boundary applies it. A
+// transaction. An active, past_due or grace subscription only schedules the
+// downgrade: nothing is resolved until the period boundary applies it (in grace,
+// once the reissued renewal is paid). A
 // trialing, expired or cancelled one has no paid period running, so it changes
 // plan now, and memberLimit is the limit its members must then fit (-1 when
 // the new plan has none).
@@ -94,6 +95,10 @@ func (s *service) downgradeInTx(
 		return nil, "", -1, fmt.Errorf("billing.downgradeSubscription: %w", err)
 	}
 	if sub, err = s.repo.findSubscriptionByID(ctx, s.querier(ctx), sub.ID); err != nil {
+		return nil, "", -1, fmt.Errorf("billing.downgradeSubscription: %w", err)
+	}
+	// Every branch below voids or reissues what is pending.
+	if err := s.refuseWhileProcessing(ctx, sub); err != nil {
 		return nil, "", -1, fmt.Errorf("billing.downgradeSubscription: %w", err)
 	}
 
@@ -212,6 +217,10 @@ func (s *service) undoScheduledPlanDowngrade(
 		return nil, fmt.Errorf("billing.undoScheduledPlanDowngrade: %w", err)
 	}
 	if sub, err = s.repo.findSubscriptionByID(ctx, s.querier(ctx), sub.ID); err != nil {
+		return nil, fmt.Errorf("billing.undoScheduledPlanDowngrade: %w", err)
+	}
+	// Undoing reissues the pending renewal.
+	if err := s.refuseWhileProcessing(ctx, sub); err != nil {
 		return nil, fmt.Errorf("billing.undoScheduledPlanDowngrade: %w", err)
 	}
 	if scheduleLocked(sub) {

@@ -5,6 +5,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/aasumitro/stratum/internal/contracts"
 	"github.com/aasumitro/stratum/internal/platform/audit"
 	"github.com/aasumitro/stratum/internal/platform/geoip"
 	"github.com/aasumitro/stratum/internal/platform/httpserver/middleware"
@@ -110,19 +111,29 @@ func (h *handler) listOrganizations(c *gin.Context) {
 // @Produce      json
 // @Security     BearerAuth
 // @Param        organizationID  path      string  true  "Organization ID"
-// @Success      200             {object}  response.Payload{data=organizationRecord}
+// @Description  Includes the caller's access: their built-in role, the capabilities they hold on the whole
+// @Description  organization, and the ones they hold on single resources by id.
+// @Success      200             {object}  response.Payload{data=organizationDetail}
 // @Failure      404             {object}  response.Payload  "organization not found"
 // @Failure      401             {object}  response.Payload  "missing/invalid auth token"
 // @Router       /organizations/{organizationID} [get]
 func (h *handler) getOrganization(c *gin.Context) {
 	ws, _ := middleware.OrganizationFromContext(c)
+	access, _ := middleware.AccessFromContext(c)
 
 	t, err := h.svc.getOrganization(c.Request.Context(), ws.ID)
 	if err != nil {
 		response.FromError(c, err)
 		return
 	}
-	response.Success(t).JSON(c, http.StatusOK)
+	response.Success(organizationDetail{organizationRecord: t, Access: access}).JSON(c, http.StatusOK)
+}
+
+// organizationDetail is an organization with the caller's access in it. Access differs per
+// caller, so it is never part of the organization record the cache shares.
+type organizationDetail struct {
+	*organizationRecord
+	Access contracts.Access `json:"access"`
 }
 
 type updateOrganizationRequest struct {
@@ -246,11 +257,16 @@ type updateSettingsRequest struct {
 	// with only their own fields, so omission must never wipe the other
 	// tab's setting.
 	AllowedIPs *[]string `json:"allowed_ips"`
+	// RequireMFA follows the same rule: nil keeps the current policy. Turning it
+	// on needs a session with a verified second factor, so the owner cannot
+	// lock themselves out.
+	RequireMFA *bool `json:"require_mfa"`
 }
 
 // updateSettings godoc
 // @Summary      Update organization settings
-// @Description  Updates timezone, locale, and the IP allowlist. Owner only.
+// @Description  Updates timezone, locale, the IP allowlist and the require-MFA policy. Owner only.
+// @Description  Turning require_mfa on needs an aal2 session (422 MFA_ENROLLMENT_REQUIRED).
 // @Tags         organization
 // @Accept       json
 // @Security     BearerAuth
@@ -264,18 +280,19 @@ type updateSettingsRequest struct {
 func (h *handler) updateSettings(c *gin.Context) {
 	ws, _ := middleware.OrganizationFromContext(c)
 
-	audit.SetBefore(c, map[string]any{"timezone": ws.Timezone, "locale": ws.Locale, settingAllowedIPs: ws.AllowedIPs})
+	audit.SetBefore(c, map[string]any{"timezone": ws.Timezone, "locale": ws.Locale, settingAllowedIPs: ws.AllowedIPs, settingRequireMFA: ws.RequireMFA})
 
 	var req updateSettingsRequest
 	if !request.Bind(c, &req) {
 		return
 	}
 
-	if err := h.svc.updateSettings(c.Request.Context(), ws.ID, req.Timezone, req.Locale, c.ClientIP(), req.AllowedIPs); err != nil {
+	if err := h.svc.updateSettings(c.Request.Context(), ws.ID, req.Timezone, req.Locale, c.ClientIP(), req.AllowedIPs,
+		req.RequireMFA, middleware.SessionIsAAL2(c)); err != nil {
 		response.FromError(c, err)
 		return
 	}
-	audit.SetAfter(c, map[string]any{"timezone": req.Timezone, "locale": req.Locale, settingAllowedIPs: req.AllowedIPs})
+	audit.SetAfter(c, map[string]any{"timezone": req.Timezone, "locale": req.Locale, settingAllowedIPs: req.AllowedIPs, settingRequireMFA: req.RequireMFA})
 	h.invalidateOrg(c, ws.ID)
 	c.Status(http.StatusNoContent)
 }

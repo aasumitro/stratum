@@ -174,6 +174,46 @@ describe("useCancelSubscription", () => {
   })
 })
 
+describe("useCancelSubscription in grace", () => {
+  it("reads billing and the organization again once the cancellation has had time to apply", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      vi.mocked(api.post).mockResolvedValue(
+        httpResponse({ id: "sub-1", status: "grace" })
+      )
+      const { result } = renderHook(
+        () => useCancelSubscription(organizationId),
+        { wrapper }
+      )
+      result.current.mutate({ reason: "other" })
+      await waitFor(() => expect(result.current.isSuccess).toBe(true))
+      invalidateSpy.mockClear()
+
+      const expected = expect.arrayContaining([
+        ["billing", organizationId],
+        queryKeys.organizations.detail(organizationId),
+        queryKeys.organizations.list(),
+      ])
+      vi.advanceTimersByTime(5000)
+      expect(invalidatedKeys()).toEqual(expected)
+      // Only the list itself: every other organization query sits under the
+      // same prefix.
+      expect(invalidateSpy).toHaveBeenCalledWith({
+        queryKey: queryKeys.organizations.list(),
+        exact: true,
+      })
+
+      // Read again later, in case the first read came before the cancellation
+      // applied.
+      invalidateSpy.mockClear()
+      vi.advanceTimersByTime(10000)
+      expect(invalidatedKeys()).toEqual(expected)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
 describe("useDowngradeSubscription", () => {
   it("also invalidates the preview query key alongside its existing set", async () => {
     vi.mocked(api.post).mockResolvedValue(httpResponse(null))

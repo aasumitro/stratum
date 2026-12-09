@@ -5,7 +5,8 @@
 // confirmation dialog and, once confirmed, calls the suspend mutation with
 // that member's auth_sub; a suspended row shows the "Suspended" badge and a
 // Reinstate action instead of Suspend; the owner row and the current user's
-// own row expose neither. Uses createElement instead of JSX so this stays a
+// own row expose neither; without the two permissions the table offers no
+// member action and leaves invitations unfetched. Uses createElement instead of JSX so this stays a
 // .ts file, matching this repo's other test files. Mocks the members /
 // invitations hook modules (the component's data + mutation boundary) and
 // the auth context it reads `user.id` from.
@@ -15,12 +16,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import i18n from "@/lib/i18n"
 import type { Member } from "@/types/organization"
 
-const { suspendMock, reinstateMock, removeMock, state } = vi.hoisted(() => ({
-  suspendMock: vi.fn(),
-  reinstateMock: vi.fn(),
-  removeMock: vi.fn(),
-  state: { members: [] as Member[] },
-}))
+const { suspendMock, reinstateMock, removeMock, invitationsMock, state } =
+  vi.hoisted(() => ({
+    suspendMock: vi.fn(),
+    reinstateMock: vi.fn(),
+    removeMock: vi.fn(),
+    invitationsMock: vi.fn(),
+    state: { members: [] as Member[] },
+  }))
 
 vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => vi.fn(),
@@ -31,7 +34,10 @@ vi.mock("@/components/auth-provider", () => ({
 }))
 
 vi.mock("@/features/organization/hooks/use-invitations", () => ({
-  useOrganizationInvitations: () => ({ data: { data: [] }, isLoading: false }),
+  useOrganizationInvitations: (...args: unknown[]) => {
+    invitationsMock(...args)
+    return { data: { data: [] }, isLoading: false }
+  },
   useRevokeInvitation: () => ({ mutate: vi.fn(), isPending: false }),
   useResendInvitation: () => ({ mutate: vi.fn(), isPending: false }),
   useInvite: () => ({ mutate: vi.fn(), isPending: false }),
@@ -75,7 +81,8 @@ function renderTable() {
   return render(
     createElement(MembersTable, {
       organizationId: "org-1",
-      currentRole: "owner" as const,
+      canManageMembers: true,
+      canViewInvitations: true,
     })
   )
 }
@@ -148,5 +155,21 @@ describe("MembersTable — per-member suspend/reinstate", () => {
 
     expect(screen.queryByRole("button", { name: "Suspend" })).toBeNull()
     expect(screen.queryByRole("button", { name: "Reinstate" })).toBeNull()
+  })
+})
+
+describe("MembersTable — without the member permissions", () => {
+  it("offers no member action and leaves invitations unfetched", () => {
+    state.members = [owner, self, active]
+    render(
+      createElement(MembersTable, {
+        organizationId: "org-1",
+        canManageMembers: false,
+        canViewInvitations: false,
+      })
+    )
+    expect(screen.getAllByText("Alex Active").length).toBeGreaterThan(0)
+    expect(screen.queryByRole("button", { name: "Suspend" })).toBeNull()
+    expect(invitationsMock).toHaveBeenLastCalledWith("org-1", false)
   })
 })

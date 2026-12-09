@@ -1,5 +1,20 @@
 basePath: /api/v1
 definitions:
+  Access:
+    properties:
+      capabilities:
+        items:
+          type: string
+        type: array
+      resources:
+        additionalProperties:
+          items:
+            type: string
+          type: array
+        type: object
+      role:
+        type: string
+    type: object
   AddonInfo:
     properties:
       active:
@@ -158,6 +173,18 @@ definitions:
       request_id:
         type: string
     type: object
+  acceptConsentRequest:
+    properties:
+      document:
+        maxLength: 32
+        type: string
+      version:
+        maxLength: 100
+        type: string
+    required:
+    - document
+    - version
+    type: object
   acceptInvitationRequest:
     properties:
       token:
@@ -254,6 +281,19 @@ definitions:
     - cycle
     - plan
     - terms_agreed
+    type: object
+  consentStatus:
+    properties:
+      accepted_at:
+        type: string
+      accepted_version:
+        type: string
+      document:
+        type: string
+      url:
+        type: string
+      version:
+        type: string
     type: object
   countryRecord:
     properties:
@@ -462,6 +502,28 @@ definitions:
         type: integer
       switch_to_annual:
         type: boolean
+    type: object
+  grantRecord:
+    properties:
+      auth_sub:
+        type: string
+      created_at:
+        type: string
+      id:
+        type: string
+      role_id:
+        type: string
+      webhook_endpoint_id:
+        type: string
+    type: object
+  grantRequest:
+    properties:
+      auth_sub:
+        type: string
+      webhook_endpoint_id:
+        type: string
+    required:
+    - auth_sub
     type: object
   historyView:
     properties:
@@ -687,6 +749,17 @@ definitions:
       user_agent:
         type: string
     type: object
+  markManyReadRequest:
+    properties:
+      ids:
+        items:
+          type: string
+        maxItems: 100
+        minItems: 1
+        type: array
+    required:
+    - ids
+    type: object
   memberView:
     properties:
       auth_sub:
@@ -701,6 +774,11 @@ definitions:
         type: string
       joined_at:
         type: string
+      mfa_enabled:
+        description: |-
+          MFAEnabled is set only for an owner or admin caller, so they can see who
+          a require-MFA policy would shut out; members never see it.
+        type: boolean
       organization_id:
         type: string
       role:
@@ -792,6 +870,43 @@ definitions:
           one-click POST /invitations/accept without a redirect — this
           endpoint is already scoped to the authenticated caller's own email,
           the same audience the token was already emailed to.
+        type: string
+    type: object
+  organizationDetail:
+    properties:
+      access:
+        $ref: '#/definitions/Access'
+      country_code:
+        type: string
+      created_at:
+        type: string
+      id:
+        type: string
+      invite_code:
+        type: string
+      invite_code_enabled:
+        type: boolean
+      locale:
+        type: string
+      name:
+        type: string
+      owner_id:
+        type: string
+      settings:
+        items:
+          type: integer
+        type: array
+      slug:
+        type: string
+      status:
+        type: string
+      suspended_at:
+        type: string
+      suspended_reason:
+        type: string
+      timezone:
+        type: string
+      updated_at:
         type: string
     type: object
   organizationRecord:
@@ -952,6 +1067,51 @@ definitions:
     required:
     - token
     type: object
+  roleRecord:
+    properties:
+      capabilities:
+        items:
+          type: string
+        type: array
+      created_at:
+        type: string
+      grants:
+        items:
+          $ref: '#/definitions/grantRecord'
+        type: array
+      id:
+        type: string
+      name:
+        type: string
+    type: object
+  roleRequest:
+    properties:
+      capabilities:
+        items:
+          type: string
+        type: array
+      name:
+        type: string
+    required:
+    - name
+    type: object
+  rolesView:
+    properties:
+      grantable:
+        items:
+          type: string
+        type: array
+      limit:
+        type: integer
+      roles:
+        items:
+          $ref: '#/definitions/roleRecord'
+        type: array
+      webhook_capabilities:
+        items:
+          type: string
+        type: array
+    type: object
   safeEndpoint:
     properties:
       auto_disabled_at:
@@ -982,6 +1142,13 @@ definitions:
       currency:
         type: string
       cycle:
+        type: string
+      grace_until:
+        description: |-
+          GraceUntil is when grace ends while the status is grace, unless a
+          processing payment of the renewal or an extension holds it longer (at most
+          14 days after period_end). Once grace has ended without a payment it is
+          the moment it did, kept until a Resume is shortened by the days used.
         type: string
       id:
         type: string
@@ -1022,6 +1189,13 @@ definitions:
       currency:
         type: string
       cycle:
+        type: string
+      grace_until:
+        description: |-
+          GraceUntil is when grace ends while the status is grace, unless a
+          processing payment of the renewal or an extension holds it longer (at most
+          14 days after period_end). Once grace has ended without a payment it is
+          the moment it did, kept until a Resume is shortened by the days used.
         type: string
       id:
         type: string
@@ -1157,6 +1331,12 @@ definitions:
         type: array
       locale:
         type: string
+      require_mfa:
+        description: |-
+          RequireMFA follows the same rule: nil keeps the current policy. Turning it
+          on needs a session with a verified second factor, so the owner cannot
+          lock themselves out.
+        type: boolean
       timezone:
         type: string
     required:
@@ -1581,6 +1761,11 @@ paths:
         in: query
         name: to
         type: string
+      - description: search the route and before/after values (at least 3 characters;
+          422 SEARCH_TOO_SHORT)
+        in: query
+        name: q
+        type: string
       produces:
       - application/json
       responses:
@@ -1616,6 +1801,11 @@ paths:
       - description: RFC3339 end timestamp
         in: query
         name: to
+        type: string
+      - description: search the route and before/after values (at least 3 characters;
+          422 SEARCH_TOO_SHORT)
+        in: query
+        name: q
         type: string
       produces:
       - text/csv
@@ -1697,6 +1887,66 @@ paths:
       security:
       - BearerAuth: []
       summary: Upload an avatar
+      tags:
+      - account
+  /me/consents:
+    get:
+      description: |-
+        Each required document (terms, privacy) with its current version and URL, and the version the
+        caller last accepted. Works before the profile exists. Empty when none is required.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/Payload'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/consentStatus'
+                  type: array
+              type: object
+        "401":
+          description: missing/invalid auth token
+          schema:
+            $ref: '#/definitions/Payload'
+      security:
+      - BearerAuth: []
+      summary: Legal documents to accept
+      tags:
+      - account
+    post:
+      consumes:
+      - application/json
+      description: Records that the caller accepted the current version of a required
+        document, with IP and user agent.
+      parameters:
+      - description: Document and version
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/acceptConsentRequest'
+      responses:
+        "204":
+          description: no content
+        "401":
+          description: missing/invalid auth token
+          schema:
+            $ref: '#/definitions/Payload'
+        "409":
+          description: CONSENT_VERSION_OUTDATED
+          schema:
+            $ref: '#/definitions/Payload'
+        "422":
+          description: CONSENT_DOCUMENT_UNKNOWN or validation failed
+          schema:
+            $ref: '#/definitions/Payload'
+      security:
+      - BearerAuth: []
+      summary: Accept a legal document
       tags:
       - account
   /me/export:
@@ -1793,6 +2043,10 @@ paths:
       - description: filter by channel
         in: query
         name: channel
+        type: string
+      - description: search subject and body (at least 3 characters; 422 SEARCH_TOO_SHORT)
+        in: query
+        name: q
         type: string
       - description: max results (default 20, max 100)
         in: query
@@ -1916,6 +2170,35 @@ paths:
       security:
       - BearerAuth: []
       summary: Set a notification preference
+      tags:
+      - notification
+  /me/notifications/read:
+    patch:
+      consumes:
+      - application/json
+      description: Marks the caller's notifications among ids (1-100) read, e.g. a
+        folded run in the feed.
+      parameters:
+      - description: Notification ids
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/markManyReadRequest'
+      responses:
+        "204":
+          description: no content
+        "401":
+          description: missing/invalid auth token
+          schema:
+            $ref: '#/definitions/Payload'
+        "422":
+          description: validation failed
+          schema:
+            $ref: '#/definitions/Payload'
+      security:
+      - BearerAuth: []
+      summary: Mark several notifications as read
       tags:
       - notification
   /me/notifications/read-all:
@@ -2249,6 +2532,9 @@ paths:
       tags:
       - organization
     get:
+      description: |-
+        Includes the caller's access: their built-in role, the capabilities they hold on the whole
+        organization, and the ones they hold on single resources by id.
       parameters:
       - description: Organization ID
         in: path
@@ -2265,7 +2551,7 @@ paths:
             - $ref: '#/definitions/Payload'
             - properties:
                 data:
-                  $ref: '#/definitions/organizationRecord'
+                  $ref: '#/definitions/organizationDetail'
               type: object
         "401":
           description: missing/invalid auth token
@@ -2327,9 +2613,9 @@ paths:
       - organization
   /organizations/{organizationID}/audit-log:
     get:
-      description: Page-based (limit/page) unless a cursor is supplied, in which case
-        it switches to cursor pagination. Filterable by actor/action/resource/from/to.
-        Admin/owner only.
+      description: 'Page-based (limit/page) unless a cursor is supplied, in which
+        case it switches to cursor pagination. Filterable by actor/action/resource/from/to.
+        Needs auditLog.view: admin and up, or a custom role holding it.'
       parameters:
       - description: Organization ID
         in: path
@@ -2361,6 +2647,11 @@ paths:
         in: query
         name: resource
         type: string
+      - description: search the route and before/after values (at least 3 characters;
+          422 SEARCH_TOO_SHORT)
+        in: query
+        name: q
+        type: string
       - description: RFC3339 lower bound on created_at
         in: query
         name: from
@@ -2388,7 +2679,7 @@ paths:
           schema:
             $ref: '#/definitions/Payload'
         "403":
-          description: admin role required
+          description: auditLog.view required
           schema:
             $ref: '#/definitions/Payload'
       security:
@@ -2398,8 +2689,9 @@ paths:
       - organization
   /organizations/{organizationID}/audit-log/export:
     get:
-      description: Streams the organization's audit log as a CSV attachment, filterable
-        by actor/action/resource/from/to. Admin/owner only.
+      description: 'Streams the organization''s audit log as a CSV attachment, filterable
+        by actor/action/resource/from/to. Needs auditLog.view: admin and up, or a
+        custom role holding it.'
       parameters:
       - description: Organization ID
         in: path
@@ -2417,6 +2709,11 @@ paths:
       - description: filter by resource
         in: query
         name: resource
+        type: string
+      - description: search the route and before/after values (at least 3 characters;
+          422 SEARCH_TOO_SHORT)
+        in: query
+        name: q
         type: string
       - description: RFC3339 lower bound on created_at
         in: query
@@ -2438,7 +2735,7 @@ paths:
           schema:
             $ref: '#/definitions/Payload'
         "403":
-          description: admin role required
+          description: auditLog.view required
           schema:
             $ref: '#/definitions/Payload'
       security:
@@ -2508,7 +2805,8 @@ paths:
             $ref: '#/definitions/Payload'
         "422":
           description: not trialing, a cancellation is scheduled (CANCELLATION_SCHEDULED),
-            or the plan has no price (PLAN_NOT_SELF_SERVICE)
+            the plan has no price (PLAN_NOT_SELF_SERVICE), or a payment is processing
+            (PAYMENT_PROCESSING)
           schema:
             $ref: '#/definitions/Payload'
       security:
@@ -2563,7 +2861,10 @@ paths:
         cancellation is scheduled, a decrease is refused with 422
         CANCELLATION_SCHEDULED on every status, trialing included. An increase is refused
         with 422 PERIOD_INVOICE_PENDING while the first invoice is unpaid, or on an ended
-        subscription while its Resume invoice is pending.
+        subscription while its Resume invoice is pending; in grace with 422
+        GRACE_PAYMENT_REQUIRED. Any change is refused with 422 PAYMENT_PROCESSING while a
+        payment of a pending invoice is processing, or on an ended subscription while the
+        payment of the renewal its end closed still is.
       parameters:
       - description: Organization ID
         in: path
@@ -2631,7 +2932,8 @@ paths:
           schema:
             $ref: '#/definitions/Payload'
         "422":
-          description: a cancellation is scheduled (CANCELLATION_SCHEDULED)
+          description: a cancellation is scheduled (CANCELLATION_SCHEDULED), or a
+            payment is processing (PAYMENT_PROCESSING)
           schema:
             $ref: '#/definitions/Payload'
       security:
@@ -2674,7 +2976,7 @@ paths:
           schema:
             $ref: '#/definitions/Payload'
         "422":
-          description: nothing scheduled to undo
+          description: nothing scheduled to undo; a payment is processing (PAYMENT_PROCESSING)
           schema:
             $ref: '#/definitions/Payload'
       security:
@@ -2721,7 +3023,10 @@ paths:
     post:
       consumes:
       - application/json
-      description: Owner only.
+      description: |-
+        Owner only. Schedules the cancellation for the end of the paid period (or trial). In grace that period
+        has already ended: the response still shows status grace with scheduled_cancel_at set, and the
+        cancellation applies within moments, ending access.
       parameters:
       - description: Organization ID
         in: path
@@ -2755,7 +3060,7 @@ paths:
           schema:
             $ref: '#/definitions/Payload'
         "422":
-          description: validation failed
+          description: validation failed; a payment is processing (PAYMENT_PROCESSING)
           schema:
             $ref: '#/definitions/Payload'
       security:
@@ -2907,7 +3212,7 @@ paths:
           schema:
             $ref: '#/definitions/Payload'
         "422":
-          description: validation failed
+          description: validation failed; a payment is processing (PAYMENT_PROCESSING)
           schema:
             $ref: '#/definitions/Payload'
       security:
@@ -2945,7 +3250,7 @@ paths:
           schema:
             $ref: '#/definitions/Payload'
         "422":
-          description: nothing scheduled to undo
+          description: nothing scheduled to undo; a payment is processing (PAYMENT_PROCESSING)
           schema:
             $ref: '#/definitions/Payload'
       security:
@@ -2991,7 +3296,8 @@ paths:
           schema:
             $ref: '#/definitions/Payload'
         "422":
-          description: validation failed
+          description: validation failed; in grace (GRACE_PAYMENT_REQUIRED); a payment
+            is processing (PAYMENT_PROCESSING)
           schema:
             $ref: '#/definitions/Payload'
       security:
@@ -3130,6 +3436,11 @@ paths:
           description: owner role required
           schema:
             $ref: '#/definitions/Payload'
+        "409":
+          description: a payment of one of the subscription's invoices is processing,
+            or of the renewal an ended subscription's end closed (PAYMENT_PROCESSING)
+          schema:
+            $ref: '#/definitions/Payload'
       security:
       - BearerAuth: []
       summary: Create a payment link
@@ -3174,6 +3485,10 @@ paths:
       - billing
   /organizations/{organizationID}/billing/payment-links:
     get:
+      description: |-
+        The subscription's open checkouts (status pending, not yet expired) and the payments still on
+        their way (status processing: a checkout completed with a method that settles later, for 14 days
+        after the checkout was created), whatever the status of the invoice a processing one is for.
       parameters:
       - description: Organization ID
         in: path
@@ -3276,7 +3591,9 @@ paths:
           schema:
             $ref: '#/definitions/Payload'
         "422":
-          description: validation failed
+          description: validation failed; a lower plan (PLAN_CHANGE_IS_DOWNGRADE);
+            in grace a higher plan or another cycle (GRACE_PAYMENT_REQUIRED); a payment
+            is processing (PAYMENT_PROCESSING)
           schema:
             $ref: '#/definitions/Payload'
       security:
@@ -3393,8 +3710,9 @@ paths:
           schema:
             $ref: '#/definitions/Payload'
         "422":
-          description: not cancelled or expired (SUBSCRIPTION_NOT_RESUMABLE), or the
-            plan has no price (PLAN_NOT_SELF_SERVICE)
+          description: not cancelled or expired (SUBSCRIPTION_NOT_RESUMABLE), the
+            plan has no price (PLAN_NOT_SELF_SERVICE), the plan is retired (UNKNOWN_PLAN),
+            or the payment of the renewal its end closed is still processing (PAYMENT_PROCESSING)
           schema:
             $ref: '#/definitions/Payload'
       security:
@@ -3664,6 +3982,18 @@ paths:
           description: no content
         "401":
           description: missing/invalid auth token
+          schema:
+            $ref: '#/definitions/Payload'
+        "404":
+          description: no membership to remove (MEMBER_NOT_FOUND)
+          schema:
+            $ref: '#/definitions/Payload'
+        "422":
+          description: the owner cannot leave (OWNER_CANNOT_LEAVE)
+          schema:
+            $ref: '#/definitions/Payload'
+        "500":
+          description: ORGANIZATION_LEAVE_FAILED
           schema:
             $ref: '#/definitions/Payload'
       security:
@@ -4009,11 +4339,297 @@ paths:
       summary: Bulk-import members by email
       tags:
       - organization
+  /organizations/{organizationID}/roles:
+    get:
+      description: |-
+        Owner only. Every custom role with its grants, the capabilities a role may hold, the ones that
+        apply to a single webhook endpoint, and the role limit.
+      parameters:
+      - description: Organization ID
+        in: path
+        name: organizationID
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/Payload'
+            - properties:
+                data:
+                  $ref: '#/definitions/rolesView'
+              type: object
+        "401":
+          description: missing/invalid auth token
+          schema:
+            $ref: '#/definitions/Payload'
+        "403":
+          description: roles.manage required
+          schema:
+            $ref: '#/definitions/Payload'
+      security:
+      - BearerAuth: []
+      summary: List custom roles
+      tags:
+      - organization
+    post:
+      consumes:
+      - application/json
+      description: |-
+        Owner only. A name of 1-50 characters after trimming, unique in the organization ignoring case and not
+        owner/admin/member, and 1-4 capabilities from the grantable set; webhooks.manage needs webhooks.view.
+      parameters:
+      - description: Organization ID
+        in: path
+        name: organizationID
+        required: true
+        type: string
+      - description: Role
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/roleRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            allOf:
+            - $ref: '#/definitions/Payload'
+            - properties:
+                data:
+                  $ref: '#/definitions/roleRecord'
+              type: object
+        "401":
+          description: missing/invalid auth token
+          schema:
+            $ref: '#/definitions/Payload'
+        "403":
+          description: roles.manage required
+          schema:
+            $ref: '#/definitions/Payload'
+        "409":
+          description: a role with this name exists
+          schema:
+            $ref: '#/definitions/Payload'
+        "422":
+          description: invalid name or capabilities, reserved name, or the role limit
+            reached
+          schema:
+            $ref: '#/definitions/Payload'
+      security:
+      - BearerAuth: []
+      summary: Create a custom role
+      tags:
+      - organization
+  /organizations/{organizationID}/roles/{roleID}:
+    delete:
+      description: Owner only. Deletes every grant of the role too.
+      parameters:
+      - description: Organization ID
+        in: path
+        name: organizationID
+        required: true
+        type: string
+      - description: Role ID
+        in: path
+        name: roleID
+        required: true
+        type: string
+      responses:
+        "204":
+          description: no content
+        "401":
+          description: missing/invalid auth token
+          schema:
+            $ref: '#/definitions/Payload'
+        "403":
+          description: roles.manage required
+          schema:
+            $ref: '#/definitions/Payload'
+        "404":
+          description: role not found
+          schema:
+            $ref: '#/definitions/Payload'
+      security:
+      - BearerAuth: []
+      summary: Delete a custom role
+      tags:
+      - organization
+    patch:
+      consumes:
+      - application/json
+      description: |-
+        Owner only. The same rules as create. A role granted on a webhook endpoint must keep a webhook
+        capability. Every grantee's access changes within 10 seconds.
+      parameters:
+      - description: Organization ID
+        in: path
+        name: organizationID
+        required: true
+        type: string
+      - description: Role ID
+        in: path
+        name: roleID
+        required: true
+        type: string
+      - description: Role
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/roleRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/Payload'
+            - properties:
+                data:
+                  $ref: '#/definitions/roleRecord'
+              type: object
+        "401":
+          description: missing/invalid auth token
+          schema:
+            $ref: '#/definitions/Payload'
+        "403":
+          description: roles.manage required
+          schema:
+            $ref: '#/definitions/Payload'
+        "404":
+          description: role not found
+          schema:
+            $ref: '#/definitions/Payload'
+        "409":
+          description: a role with this name exists
+          schema:
+            $ref: '#/definitions/Payload'
+        "422":
+          description: invalid name or capabilities, reserved name, or the role no
+            longer applies to an endpoint it is granted on
+          schema:
+            $ref: '#/definitions/Payload'
+      security:
+      - BearerAuth: []
+      summary: Replace a custom role's name and capabilities
+      tags:
+      - organization
+  /organizations/{organizationID}/roles/{roleID}/grants:
+    post:
+      consumes:
+      - application/json
+      description: |-
+        Owner only. Without webhook_endpoint_id the role applies to the whole organization; with it, only the
+        role's webhook capabilities apply, on that endpoint alone. The owner cannot be granted a role.
+      parameters:
+      - description: Organization ID
+        in: path
+        name: organizationID
+        required: true
+        type: string
+      - description: Role ID
+        in: path
+        name: roleID
+        required: true
+        type: string
+      - description: Grant
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/grantRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            allOf:
+            - $ref: '#/definitions/Payload'
+            - properties:
+                data:
+                  $ref: '#/definitions/grantRecord'
+              type: object
+        "401":
+          description: missing/invalid auth token
+          schema:
+            $ref: '#/definitions/Payload'
+        "403":
+          description: roles.manage required
+          schema:
+            $ref: '#/definitions/Payload'
+        "404":
+          description: role, member or webhook not found
+          schema:
+            $ref: '#/definitions/Payload'
+        "409":
+          description: the member already holds this role on this scope
+          schema:
+            $ref: '#/definitions/Payload'
+        "422":
+          description: validation failed, the target is the owner, or the role has
+            no webhook capability for an endpoint grant
+          schema:
+            $ref: '#/definitions/Payload'
+      security:
+      - BearerAuth: []
+      summary: Grant a custom role to a member
+      tags:
+      - organization
+  /organizations/{organizationID}/roles/{roleID}/grants/{grantID}:
+    delete:
+      description: Owner only.
+      parameters:
+      - description: Organization ID
+        in: path
+        name: organizationID
+        required: true
+        type: string
+      - description: Role ID
+        in: path
+        name: roleID
+        required: true
+        type: string
+      - description: Grant ID
+        in: path
+        name: grantID
+        required: true
+        type: string
+      responses:
+        "204":
+          description: no content
+        "401":
+          description: missing/invalid auth token
+          schema:
+            $ref: '#/definitions/Payload'
+        "403":
+          description: roles.manage required
+          schema:
+            $ref: '#/definitions/Payload'
+        "404":
+          description: grant not found
+          schema:
+            $ref: '#/definitions/Payload'
+      security:
+      - BearerAuth: []
+      summary: Revoke one grant of a custom role
+      tags:
+      - organization
   /organizations/{organizationID}/settings:
     patch:
       consumes:
       - application/json
-      description: Updates timezone, locale, and the IP allowlist. Owner only.
+      description: |-
+        Updates timezone, locale, the IP allowlist and the require-MFA policy. Owner only.
+        Turning require_mfa on needs an aal2 session (422 MFA_ENROLLMENT_REQUIRED).
       parameters:
       - description: Organization ID
         in: path
@@ -4101,8 +4717,18 @@ paths:
           description: owner role or MFA step-up required
           schema:
             $ref: '#/definitions/Payload'
+        "409":
+          description: the owner changed meanwhile (OWNERSHIP_CHANGED)
+          schema:
+            $ref: '#/definitions/Payload'
         "422":
-          description: validation failed
+          description: missing auth_sub (VALIDATION_FAILED), malformed body (INVALID_REQUEST),
+            target is not an active member (TRANSFER_TARGET_NOT_MEMBER) or already
+            the owner (TRANSFER_TARGET_ALREADY_OWNER)
+          schema:
+            $ref: '#/definitions/Payload'
+        "500":
+          description: OWNERSHIP_TRANSFER_FAILED
           schema:
             $ref: '#/definitions/Payload'
       security:
@@ -4142,7 +4768,10 @@ paths:
       - organization
   /organizations/{organizationID}/webhooks:
     get:
-      description: Owner only. Includes 24h delivery health per endpoint.
+      description: |-
+        Every endpoint for a caller who may view webhooks organization-wide; only the
+        granted endpoints for a caller whose custom role covers single endpoints.
+        Includes 24h delivery health per endpoint.
       parameters:
       - description: Organization ID
         in: path
@@ -4168,7 +4797,7 @@ paths:
           schema:
             $ref: '#/definitions/Payload'
         "403":
-          description: owner role required
+          description: no webhooks.view on the organization or any endpoint
           schema:
             $ref: '#/definitions/Payload'
       security:
@@ -4179,8 +4808,8 @@ paths:
     post:
       consumes:
       - application/json
-      description: Owner only. The signing secret is returned once, in this response
-        only — it is never re-fetchable.
+      description: Owner, or a custom role holding webhooks.manage on the whole organization.
+        The signing secret is returned once, in this response only — it is never re-fetchable.
       parameters:
       - description: Organization ID
         in: path
@@ -4227,7 +4856,7 @@ paths:
           schema:
             $ref: '#/definitions/Payload'
         "403":
-          description: owner role required
+          description: webhooks.manage on the organization required
           schema:
             $ref: '#/definitions/Payload'
         "422":
@@ -4241,7 +4870,7 @@ paths:
       - organization
   /organizations/{organizationID}/webhooks/{webhookID}:
     delete:
-      description: Owner only.
+      description: Owner, or a custom role holding webhooks.manage on this endpoint.
       parameters:
       - description: Organization ID
         in: path
@@ -4261,7 +4890,7 @@ paths:
           schema:
             $ref: '#/definitions/Payload'
         "403":
-          description: owner role required
+          description: webhooks.manage on this endpoint required
           schema:
             $ref: '#/definitions/Payload'
         "404":
@@ -4276,7 +4905,7 @@ paths:
     patch:
       consumes:
       - application/json
-      description: Owner only.
+      description: Owner, or a custom role holding webhooks.manage on this endpoint.
       parameters:
       - description: Organization ID
         in: path
@@ -4311,7 +4940,7 @@ paths:
           schema:
             $ref: '#/definitions/Payload'
         "403":
-          description: owner role required
+          description: webhooks.manage on this endpoint required
           schema:
             $ref: '#/definitions/Payload'
         "422":
@@ -4326,7 +4955,7 @@ paths:
   /organizations/{organizationID}/webhooks/{webhookID}/deliveries:
     get:
       description: Cursor-paginated delivery attempts for an endpoint, optionally
-        filtered. Owner only.
+        filtered. Owner, or a custom role holding webhooks.view on this endpoint.
       parameters:
       - description: Organization ID
         in: path
@@ -4377,7 +5006,7 @@ paths:
           schema:
             $ref: '#/definitions/Payload'
         "403":
-          description: owner role required
+          description: webhooks.view on this endpoint required
           schema:
             $ref: '#/definitions/Payload'
         "404":
@@ -4415,7 +5044,7 @@ paths:
           schema:
             $ref: '#/definitions/Payload'
         "403":
-          description: owner role required
+          description: webhooks.manage on this endpoint required
           schema:
             $ref: '#/definitions/Payload'
         "404":
@@ -4463,7 +5092,7 @@ paths:
           schema:
             $ref: '#/definitions/Payload'
         "403":
-          description: owner role required
+          description: webhooks.manage on this endpoint required
           schema:
             $ref: '#/definitions/Payload'
         "404":
@@ -4477,7 +5106,8 @@ paths:
       - organization
   /organizations/{organizationID}/webhooks/{webhookID}/rotate-secret:
     post:
-      description: Owner only. The new secret is returned once, in this response only.
+      description: Owner, or a custom role holding webhooks.manage on this endpoint.
+        The new secret is returned once, in this response only.
       parameters:
       - description: Organization ID
         in: path
@@ -4513,7 +5143,7 @@ paths:
           schema:
             $ref: '#/definitions/Payload'
         "403":
-          description: owner role required
+          description: webhooks.manage on this endpoint required
           schema:
             $ref: '#/definitions/Payload'
       security:
@@ -4523,8 +5153,9 @@ paths:
       - organization
   /organizations/{organizationID}/webhooks/{webhookID}/test-event:
     post:
-      description: Owner only. Fires a synthetic delivery to verify the endpoint is
-        reachable and correctly signed.
+      description: Owner, or a custom role holding webhooks.manage on this endpoint.
+        Fires a synthetic delivery to verify the endpoint is reachable and correctly
+        signed.
       parameters:
       - description: Organization ID
         in: path
@@ -4558,7 +5189,7 @@ paths:
           schema:
             $ref: '#/definitions/Payload'
         "403":
-          description: owner role required
+          description: webhooks.manage on this endpoint required
           schema:
             $ref: '#/definitions/Payload'
       security:
@@ -4598,6 +5229,10 @@ paths:
             a member, or plan limit reached
           schema:
             $ref: '#/definitions/Payload'
+        "500":
+          description: the lookup or the join failed (ORGANIZATION_FETCH_FAILED, ORGANIZATION_JOIN_FAILED)
+          schema:
+            $ref: '#/definitions/Payload'
       security:
       - BearerAuth: []
       summary: Join an organization by invite code
@@ -4632,6 +5267,10 @@ paths:
         "422":
           description: missing code, invalid code, invite code disabled, or already
             a member
+          schema:
+            $ref: '#/definitions/Payload'
+        "500":
+          description: the lookup failed (ORGANIZATION_FETCH_FAILED)
           schema:
             $ref: '#/definitions/Payload'
       security:

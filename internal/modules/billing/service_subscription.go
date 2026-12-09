@@ -268,9 +268,12 @@ func (s *service) composeAndInsertActivationInvoice(
 // add-ons, after whatever it replaces has been voided. It returns nil when there is
 // nothing to charge. A coupon covering an activation settles it here. A covered
 // renewal is left to the auto-invoice, which rolls the period when it comes due and
-// is the one to use the coupon, unless the subscription is past due: the auto-invoice
-// ignores that status, and the renewal is already due, so it settles here as well. A
-// plan with no price and no coupon owes nothing.
+// is the one to use the coupon, unless the subscription is past due or in grace: the
+// auto-invoice ignores both, and the renewal is already due, so it settles here as well. On
+// an ended subscription the renewal is the Resume invoice the owner asked for. The
+// auto-invoice ignores that status too, and settling here would reactivate inside the
+// caller's transaction, so the Resume is finished after it commits
+// (enqueueCoveredResume). A plan with no price and no coupon owes nothing.
 func (s *service) issuePeriodInvoice(
 	ctx context.Context, sub *subscriptionRecord, planInfo *contracts.PlanInfo, kind string,
 ) (*invoiceRecord, error) {
@@ -294,14 +297,28 @@ func (s *service) issuePeriodInvoice(
 		switch {
 		case couponCode == "":
 			return nil, nil
-		case kind == invoiceKindSubscription && sub.Status != statusPastDue:
+		case kind == invoiceKindSubscription && (sub.Status == statusExpired || sub.Status == statusCancelled):
+			return nil, s.enqueueCoveredResume(ctx, sub)
+		case kind == invoiceKindSubscription && sub.Status != statusPastDue && sub.Status != statusGrace:
 			return nil, s.enqueueAutoInvoice(ctx, sub)
 		}
 		outcome, err := s.settleCoveredCharge(ctx, sub, kind, couponCode, changedBySystem)
 		if err != nil {
 			return nil, fmt.Errorf("billing.issuePeriodInvoice: %w", err)
 		}
-		s.afterOutcome(ctx, outcome)
+		// This runs inside the caller's transaction, so only the part of a paid outcome
+		// that belongs in it runs here: the renewal sequence, outbox rows that commit
+		// with the change. Lifting an organization's suspension cannot (see
+		// afterOutcome). No caller reaches it: expiry fails every pending invoice, so an
+		// ended subscription holds no pending activation, and a covered renewal settles
+		// here only while past_due or in grace. A charge that would lift one is refused, rather than
+		// reactivating the subscription with its organization still suspended.
+		if outcome.unsuspendOrgID != "" {
+			return nil, fmt.Errorf("billing.issuePeriodInvoice: covered %s charge would reactivate subscription %s inside its caller's transaction", kind, sub.ID)
+		}
+		if outcome.scheduleRenewal != nil {
+			s.scheduleRenewalSequence(ctx, outcome.scheduleRenewal)
+		}
 		return nil, nil
 	}
 	taxRate := 0
@@ -382,14 +399,27 @@ func (s *service) listPlansCatalog(ctx context.Context, organizationID string) (
 // every status, because /downgrade serves every status and is what resolves the members
 // over its limit. A plan that is not self-serve is refused because its price would not
 // bill for what it grants, unless it is the plan the subscription already has: a customer
-// an operator put on one can still move between its cycles. changePlanWithMetadata stays
-// unguarded, since /downgrade reuses it on a trial. An unknown plan or a missing
-// subscription is left for it to classify.
+// an operator put on one can still move between its cycles. In grace any change is
+// refused until the renewal is paid: the period is over, so nothing prorates and a higher
+// plan or cycle would apply for free. changePlanWithMetadata stays free of these checks,
+// since /downgrade reuses it on a trial and an operator's change goes through it. An
+// unknown plan, a missing subscription and a payment still processing are left for it to
+// classify.
 func (s *service) changePlanForOwner(
 	ctx context.Context, subjectType, subjectID,
 	plan, cycle, changedBy string, metadata []byte,
 ) (string, *subscriptionRecord, error) {
 	sub, subErr := s.repo.findSubscriptionBySubject(ctx, s.querier(ctx), subjectType, subjectID)
+	if subErr == nil {
+		// Read again under the row lock changePlanWithMetadata takes as well, so the
+		// status refused below is the one the change would apply to.
+		if err := s.repo.lockSubscriptionForUpdate(ctx, s.querier(ctx), sub.ID); err != nil {
+			return "", nil, apperr.Internal("PLAN_CHANGE_FAILED", "failed to change plan", err)
+		}
+		if sub, subErr = s.repo.findSubscriptionByID(ctx, s.querier(ctx), sub.ID); subErr != nil {
+			return "", nil, apperr.Internal("PLAN_CHANGE_FAILED", "failed to change plan", subErr)
+		}
+	}
 	newPlan, newErr := s.planCatalog(ctx, plan)
 	if subErr == nil && newErr == nil && plan != sub.Plan {
 		if !newPlan.SelfServe(sub.Currency, cycle) {
@@ -398,6 +428,9 @@ func (s *service) changePlanForOwner(
 		if current, err := s.planCatalog(ctx, sub.Plan); err == nil && newPlan.SortOrder < current.SortOrder {
 			return "", nil, apperr.Validation("PLAN_CHANGE_IS_DOWNGRADE", "a lower plan goes through the downgrade flow")
 		}
+	}
+	if subErr == nil && newErr == nil && sub.Status == statusGrace && (plan != sub.Plan || cycle != sub.Cycle) {
+		return "", nil, errGracePaymentRequired()
 	}
 	return s.changePlanWithMetadata(ctx, subjectType, subjectID, plan, cycle, changedBy, metadata)
 }
@@ -449,11 +482,16 @@ func (s *service) changePlanWithMetadata(
 		return "", nil, err
 	}
 	// A cancelled sub has no active billing to change — resume it first.
-	// Every other status (active/trialing/expired/past_due) is allowed:
+	// Every other status (active/trialing/expired/past_due/grace) is allowed:
 	// trialing has no invoice yet, expired/past_due may want a different
 	// plan queued up before or right as they pay to reactivate.
 	if sub.Status == statusCancelled {
 		return "", nil, ErrPlanChangeNotAllowed
+	}
+	// Every pending invoice is voided and reissued below, and a payment of one may
+	// be on its way.
+	if err = s.refuseWhileProcessing(ctx, sub); err != nil {
+		return "", nil, err
 	}
 	// A plan change replaces a scheduled downgrade, which would otherwise undo
 	// it at the boundary. One already paid for cannot be replaced.
@@ -612,10 +650,16 @@ func (s *service) cancelSubscription(
 	if sub.Status == statusCancelled || sub.Status == statusExpired {
 		return nil, ErrSubscriptionNotCancellable
 	}
+	// Cancelling voids the pending renewal, which a payment on its way would then
+	// arrive for.
+	if err = s.refuseWhileProcessing(ctx, sub); err != nil {
+		return nil, err
+	}
 
 	// Cancellation never reduces entitlement before the period the owner
 	// already has (or the trial) ends: status stays as it is until
-	// expireIfDue applies the schedule at period_end/trial_end. Scheduling a
+	// expireIfDue applies the schedule at period_end/trial_end — at once in
+	// grace, whose paid period has already ended. Scheduling a
 	// cancellation also supersedes every other scheduled amendment, since
 	// it's the maximal reduction, and voids a renewal invoice already issued
 	// for a period the owner no longer wants — undo reissues it.
@@ -647,8 +691,13 @@ func (s *service) cancelSubscription(
 		Details string `json:"details,omitempty"`
 	}{Reason: reason, Details: details})
 	effectiveAt := sub.PeriodEnd
-	if sub.Status == statusTrialing {
+	switch sub.Status {
+	case statusTrialing:
 		effectiveAt = sub.TrialEnd
+	case statusGrace:
+		// The paid period is already over, so the cancellation applies now, through
+		// the check queued below.
+		effectiveAt = new(time.Now())
 	}
 	phase := historyPhaseScheduled
 	if _, err = s.repo.insertHistoryWithPhase(ctx, s.querier(ctx), sub.ID, "cancel",
@@ -657,11 +706,16 @@ func (s *service) cancelSubscription(
 	}
 	// Deliberately no status change, no SubscriptionCancelled publish —
 	// that fires only when expireIfDue actually applies this.
+	if sub.Status == statusGrace {
+		if err = s.enqueueCheckAt(ctx, sub, time.Now()); err != nil {
+			return nil, err
+		}
+	}
 	return s.repo.findSubscriptionBySubject(ctx, s.querier(ctx), subjectType, subjectID)
 }
 
 // undoScheduledCancellation clears a scheduled cancellation while status is
-// still active/trialing/past_due — the subscription never actually stopped.
+// still active/trialing/past_due/grace — the subscription never actually stopped.
 // Distinct from resumeSubscription, which invoices an already-ended
 // subscription's next period; this requires scheduled_cancel_at set, and a
 // subscription that has already been cancelled has nothing left to
@@ -712,13 +766,13 @@ func (s *service) undoScheduledCancellation(
 	}
 	// The renewal invoice for the current period was either voided by the
 	// cancellation or never issued (the auto-invoice skips a subscription
-	// with a cancellation scheduled). A past_due renewal is already due and
-	// the auto-invoice skips that status, so it is issued here; otherwise the
+	// with a cancellation scheduled). A past_due or grace renewal is already due
+	// and the auto-invoice skips both, so it is issued here; otherwise the
 	// owner who kept the subscription would have nothing to pay before it
 	// expires. Any other status queues the auto-invoice again. Only that
 	// message: the reminder and expiry check already queued for this end are
 	// still valid, and a second reminder would reach the owner twice.
-	if sub.Status == statusPastDue {
+	if sub.Status == statusPastDue || sub.Status == statusGrace {
 		// A past_due activation is still pending (cancel voids renewals only), and
 		// is what the owner pays; a renewal next to it would roll the period on an
 		// unpaid first one.
@@ -738,15 +792,18 @@ func (s *service) undoScheduledCancellation(
 	return sub, nil
 }
 
-// expireIfDue is the single place a subscription ends. Once period_end
-// (trial_end while trialing) has passed, it applies a scheduled
-// cancellation — or, with none scheduled, expires the subscription — and
-// suspends the organization. The row lock plus the re-read under it make a
-// concurrently committed renewal win: that renewal moved period_end, so the
-// due check no longer passes and nothing is overwritten. The suspension runs
-// inside the transaction's closure, so a suspend failure rolls the status
-// change back and the consumer redelivers, instead of leaving an ended
-// subscription on an organization that still has access.
+// expireIfDue is the single place a subscription ends, or enters grace. Once
+// period_end (trial_end while trialing) has passed, a renewal still owed puts it
+// in grace (enterGraceIfOwed); otherwise it applies a scheduled cancellation — or,
+// with none scheduled, expires the subscription — and suspends the organization.
+// A subscription in grace ends the same way once its grace is over and no
+// processing payment holds it, or at once when its owner cancelled it. The row
+// lock plus the re-read under it make a concurrently committed renewal win: that
+// renewal moved period_end or left grace, so the due check no longer passes and
+// nothing is overwritten. The suspension runs inside the transaction's closure,
+// so a suspend failure rolls the status change back and the consumer
+// redelivers, instead of leaving an ended subscription on an organization that
+// still has access.
 func (s *service) expireIfDue(ctx context.Context, subscriptionID string) error {
 	return db.WithTx(ctx, s.pool, func(tx db.Querier) error {
 		ctx := db.WithQuerier(ctx, tx)
@@ -758,7 +815,16 @@ func (s *service) expireIfDue(ctx context.Context, subscriptionID string) error 
 		if err != nil {
 			return fmt.Errorf("billing.expireIfDue: %w", err)
 		}
-		if sub.Status != statusActive && sub.Status != statusTrialing && sub.Status != statusPastDue {
+		now := time.Now()
+		switch sub.Status {
+		case statusGrace:
+			due, err := s.graceOver(ctx, sub, now)
+			if err != nil || !due {
+				return err
+			}
+			return s.endSubscription(ctx, sub, now)
+		case statusActive, statusTrialing, statusPastDue:
+		default:
 			return nil
 		}
 
@@ -769,71 +835,239 @@ func (s *service) expireIfDue(ctx context.Context, subscriptionID string) error 
 		if sub.Status == statusTrialing {
 			end = sub.TrialEnd
 		}
-		now := time.Now()
 		if end == nil || !now.After(*end) {
 			return nil
 		}
-
-		reason := suspendReasonExpired
-		if sub.ScheduledCancelAt != nil {
-			reason = suspendReasonCancelled
-			if err := s.repo.updateSubscriptionStatus(ctx, q, sub.ID, statusCancelled); err != nil {
-				return fmt.Errorf("billing.expireIfDue: %w", err)
-			}
-			// The schedule is consumed here: a subscription resumed later
-			// must not carry it into its next period.
-			if err := s.repo.clearScheduledCancellation(ctx, q, sub.ID); err != nil {
-				return fmt.Errorf("billing.expireIfDue: %w", err)
-			}
-			phase := historyPhaseApplied
-			if _, err := s.repo.insertHistoryWithPhase(ctx, q, sub.ID, "cancel",
-				&sub.Plan, nil, 0, sub.Currency, changedBySystem, nil, &phase, &now); err != nil {
-				return fmt.Errorf("billing.expireIfDue: insert history: %w", err)
-			}
-			if err := events.Enqueue(ctx, q, events.ExchangeBilling, events.RoutingKeySubscriptionCancelled, "billing", sub.SubjectID,
-				events.SubscriptionCancelled{OrgID: sub.SubjectID, SubscriptionID: sub.ID, CancelledAt: now}); err != nil {
-				return fmt.Errorf("billing.expireIfDue: enqueue: %w", err)
-			}
-		} else {
-			if err := s.repo.updateSubscriptionStatus(ctx, q, sub.ID, statusExpired); err != nil {
-				return fmt.Errorf("billing.expireIfDue: %w", err)
-			}
-			if _, err := s.repo.insertHistory(ctx, q, sub.ID, "expire", &sub.Plan,
-				nil, 0, sub.Currency, changedBySystem, nil); err != nil {
-				return fmt.Errorf("billing.expireIfDue: insert history: %w", err)
-			}
-			if err := events.Enqueue(ctx, q, events.ExchangeBilling, events.RoutingKeySubscriptionExpired, "billing", sub.SubjectID,
-				events.SubscriptionExpired{OrgID: sub.SubjectID, SubscriptionID: sub.ID, ExpiredAt: now}); err != nil {
-				return fmt.Errorf("billing.expireIfDue: enqueue: %w", err)
-			}
-			// The boundary a schedule waited for has come: it applies to the
-			// expired subscription, so a later Resume is priced and runs on it.
-			if err := s.enqueueApplyScheduled(ctx, sub); err != nil {
-				return fmt.Errorf("billing.expireIfDue: %w", err)
+		if sub.ScheduledCancelAt == nil {
+			entered, err := s.enterGraceIfOwed(ctx, sub, *end, now)
+			if err != nil || entered {
+				return err
 			}
 		}
+		return s.endSubscription(ctx, sub, now)
+	})
+}
 
-		// The subscription is over, so its unpaid invoices are over: mark
-		// every still-pending invoice failed and its links expired, in this
-		// same transaction. Deliberately emits no per-invoice event — the
-		// SubscriptionExpired/SubscriptionCancelled above already tells every
-		// consumer the subscription is over; a billing.invoice.failed
-		// alongside it would trigger a fresh "payment failed" notification
-		// and dunning cycle for a subscription that no longer exists.
-		links, err := s.repo.failPendingInvoicesAndLinks(ctx, q, sub.ID)
-		if err != nil {
-			return fmt.Errorf("billing.expireIfDue: fail pending invoices: %w", err)
+// endSubscription ends sub, whose period (or grace) is over, inside expireIfDue's
+// transaction: cancelled when a cancellation is scheduled, expired otherwise. Its
+// unpaid invoices fail and the organization is suspended. A subscription leaving
+// grace records when it did, so a later Resume is shortened by the days used.
+func (s *service) endSubscription(ctx context.Context, sub *subscriptionRecord, now time.Time) error {
+	q := s.querier(ctx)
+	setStatus := func(status string) error {
+		if sub.Status == statusGrace {
+			return s.repo.endGrace(ctx, q, sub.ID, status, now)
 		}
-		if err := enqueueCheckoutExpiry(ctx, q, sub.SubjectID, links); err != nil {
+		return s.repo.updateSubscriptionStatus(ctx, q, sub.ID, status)
+	}
+	reason := suspendReasonExpired
+	if sub.ScheduledCancelAt != nil {
+		reason = suspendReasonCancelled
+		if err := setStatus(statusCancelled); err != nil {
 			return fmt.Errorf("billing.expireIfDue: %w", err)
 		}
-		if s.orgSuspender != nil && sub.SubjectType == subjectTypeOrganization {
-			if err := s.orgSuspender.SuspendOrganization(ctx, sub.SubjectID, reason); err != nil {
-				return fmt.Errorf("billing.expireIfDue: suspend organization: %w", err)
+		// The schedule is consumed here: a subscription resumed later
+		// must not carry it into its next period.
+		if err := s.repo.clearScheduledCancellation(ctx, q, sub.ID); err != nil {
+			return fmt.Errorf("billing.expireIfDue: %w", err)
+		}
+		phase := historyPhaseApplied
+		if _, err := s.repo.insertHistoryWithPhase(ctx, q, sub.ID, "cancel",
+			&sub.Plan, nil, 0, sub.Currency, changedBySystem, nil, &phase, &now); err != nil {
+			return fmt.Errorf("billing.expireIfDue: insert history: %w", err)
+		}
+		if err := events.Enqueue(ctx, q, events.ExchangeBilling, events.RoutingKeySubscriptionCancelled, "billing", sub.SubjectID,
+			events.SubscriptionCancelled{OrgID: sub.SubjectID, SubscriptionID: sub.ID, CancelledAt: now}); err != nil {
+			return fmt.Errorf("billing.expireIfDue: enqueue: %w", err)
+		}
+	} else {
+		if err := setStatus(statusExpired); err != nil {
+			return fmt.Errorf("billing.expireIfDue: %w", err)
+		}
+		if _, err := s.repo.insertHistory(ctx, q, sub.ID, "expire", &sub.Plan,
+			nil, 0, sub.Currency, changedBySystem, nil); err != nil {
+			return fmt.Errorf("billing.expireIfDue: insert history: %w", err)
+		}
+		if err := events.Enqueue(ctx, q, events.ExchangeBilling, events.RoutingKeySubscriptionExpired, "billing", sub.SubjectID,
+			events.SubscriptionExpired{OrgID: sub.SubjectID, SubscriptionID: sub.ID, ExpiredAt: now}); err != nil {
+			return fmt.Errorf("billing.expireIfDue: enqueue: %w", err)
+		}
+		// The boundary a schedule waited for has come: it applies to the
+		// expired subscription, so a later Resume is priced and runs on it.
+		if err := s.enqueueApplyScheduled(ctx, sub); err != nil {
+			return fmt.Errorf("billing.expireIfDue: %w", err)
+		}
+	}
+
+	// The subscription is over, so its unpaid invoices are over: mark
+	// every still-pending invoice failed and its links expired, in this
+	// same transaction. Deliberately emits no per-invoice event — the
+	// SubscriptionExpired/SubscriptionCancelled above already tells every
+	// consumer the subscription is over; a billing.invoice.failed
+	// alongside it would trigger a fresh "payment failed" notification
+	// and dunning cycle for a subscription that no longer exists. A
+	// processing link stays as it is: its payment can still arrive, and is
+	// then recovered as a Resume (recoverLatePayment).
+	links, err := s.repo.failPendingInvoicesAndLinks(ctx, q, sub.ID)
+	if err != nil {
+		return fmt.Errorf("billing.expireIfDue: fail pending invoices: %w", err)
+	}
+	if err := enqueueCheckoutExpiry(ctx, q, sub.SubjectID, links); err != nil {
+		return fmt.Errorf("billing.expireIfDue: %w", err)
+	}
+	if s.orgSuspender != nil && sub.SubjectType == subjectTypeOrganization {
+		if err := s.orgSuspender.SuspendOrganization(ctx, sub.SubjectID, reason); err != nil {
+			return fmt.Errorf("billing.expireIfDue: suspend organization: %w", err)
+		}
+	}
+	return nil
+}
+
+// graceHoldKinds are the invoices whose processing payment holds grace past
+// grace_until: each one, once paid, ends grace (applyPaidEffect). An activation
+// cannot be pending in grace.
+var graceHoldKinds = []string{invoiceKindSubscription, invoiceKindExtension}
+
+// enterGraceIfOwed puts sub in grace when its period ended at end with the renewal
+// still owed: a renewal invoice is pending, the period itself was paid for (no
+// activation pending), and end+graceDays is still ahead (a check running later
+// than that finds the days already had), or end+processingMaxDays while a payment
+// that holds grace is processing. Grace lasts graceDays. A trial was never paid
+// for, so it gets grace only while a payment of its conversion invoice is
+// processing, and only for as long as that holds it (graceOver). The caller has
+// ruled out a scheduled cancellation. Reports whether it entered grace.
+func (s *service) enterGraceIfOwed(ctx context.Context, sub *subscriptionRecord, end, now time.Time) (bool, error) {
+	q := s.querier(ctx)
+	pending, err := s.repo.pendingInvoiceKinds(ctx, q, sub.ID)
+	if err != nil {
+		return false, fmt.Errorf("billing.enterGraceIfOwed: %w", err)
+	}
+	if !pending[invoiceKindSubscription] || pending[invoiceKindActivation] {
+		return false, nil
+	}
+	heldUntil, err := s.repo.processingUntil(ctx, q, sub.ID, graceHoldKinds...)
+	if err != nil {
+		return false, fmt.Errorf("billing.enterGraceIfOwed: %w", err)
+	}
+	processing := heldUntil != nil
+	window := graceDays
+	if processing {
+		window = processingMaxDays
+	}
+	if !now.Before(end.AddDate(0, 0, window)) {
+		return false, nil
+	}
+	graceUntil := end.AddDate(0, 0, graceDays)
+	if sub.Status == statusTrialing {
+		if !processing {
+			return false, nil
+		}
+		graceUntil = end
+	}
+	renewal, err := s.repo.findPendingPeriodInvoice(ctx, q, sub.ID)
+	if err != nil {
+		return false, fmt.Errorf("billing.enterGraceIfOwed: %w", err)
+	}
+
+	if err := s.repo.enterGrace(ctx, q, sub.ID, graceUntil); err != nil {
+		return false, err
+	}
+	if _, err := s.repo.insertHistory(ctx, q, sub.ID, actionGrace, &sub.Plan,
+		nil, 0, sub.Currency, changedBySystem, nil); err != nil {
+		return false, fmt.Errorf("billing.enterGraceIfOwed: insert history: %w", err)
+	}
+	// An add-on increase pending now was priced for the days left in the period
+	// that just ended; the renewal prices the add-ons for the next one. Voided even
+	// when its payment is processing: no other payment of the subscription is
+	// taken meanwhile, so it would keep the renewal from being paid all through
+	// grace. That payment, if it lands, is recorded unapplied.
+	if err := s.voidSuperseded(ctx, sub, invoiceKindAddonIncrease); err != nil {
+		return false, err
+	}
+	// A processing payment can hold access past grace_until, never shorten it.
+	accessUntil := graceUntil
+	if processing {
+		if hold := graceHoldEnd(end, *heldUntil); hold.After(accessUntil) {
+			accessUntil = hold
+		}
+	}
+	if err := events.Enqueue(ctx, q, events.ExchangeBilling, events.RoutingKeySubscriptionGraceStarted, "billing", sub.SubjectID,
+		events.SubscriptionGraceStarted{
+			OrgID: sub.SubjectID, SubscriptionID: sub.ID, Plan: sub.Plan,
+			AccessUntil: accessUntil, PaymentProcessing: processing,
+		}); err != nil {
+		return false, fmt.Errorf("billing.enterGraceIfOwed: enqueue: %w", err)
+	}
+	// A past_due subscription's failed payment already queued its dunning
+	// notices, and a trial's payment is on its way. An active one's renewal was
+	// simply not paid: it is reminded on day 3 and, one day before access ends,
+	// on day 6.
+	if sub.Status == statusActive {
+		notice := events.InvoiceFailed{OrgID: sub.SubjectID, InvoiceID: renewal.ID, FailedAt: now}
+		for key, day := range map[string]int{
+			events.RoutingKeySubscriptionPaymentRemind: 3,
+			events.RoutingKeySubscriptionPaymentFinal:  graceDays - 1,
+		} {
+			delay := max(time.Until(end.AddDate(0, 0, day)), time.Second)
+			if err := events.EnqueueDelayed(ctx, q, events.ExchangeBilling, key, "billing", sub.SubjectID, notice, delay); err != nil {
+				return false, fmt.Errorf("billing.enterGraceIfOwed: enqueue dunning: %w", err)
 			}
 		}
-		return nil
-	})
+	}
+	if err := s.enqueueCheckAt(ctx, sub, graceUntil); err != nil {
+		return false, fmt.Errorf("billing.enterGraceIfOwed: %w", err)
+	}
+	return true, nil
+}
+
+// graceOver reports whether sub's grace has ended at now: its owner cancelled
+// it, or grace_until has passed and no processing payment holds it. A processing
+// payment holds it until graceHoldEnd, and the check is queued again for that moment.
+func (s *service) graceOver(ctx context.Context, sub *subscriptionRecord, now time.Time) (bool, error) {
+	if sub.ScheduledCancelAt != nil {
+		return true, nil
+	}
+	if sub.GraceUntil == nil || sub.PeriodEnd == nil {
+		return false, fmt.Errorf("billing.graceOver: subscription %s in grace without grace_until or period_end", sub.ID)
+	}
+	if !now.After(*sub.GraceUntil) {
+		return false, nil
+	}
+	heldUntil, err := s.repo.processingUntil(ctx, s.querier(ctx), sub.ID, graceHoldKinds...)
+	if err != nil {
+		return false, fmt.Errorf("billing.graceOver: %w", err)
+	}
+	if heldUntil == nil {
+		return true, nil
+	}
+	limit := graceHoldEnd(*sub.PeriodEnd, *heldUntil)
+	if !now.Before(limit) {
+		return true, nil
+	}
+	if err := s.enqueueCheckAt(ctx, sub, limit); err != nil {
+		return false, fmt.Errorf("billing.graceOver: %w", err)
+	}
+	return false, nil
+}
+
+// graceHoldEnd is when a processing payment stops holding grace: processingMaxDays
+// after the period end, or earlier when the payment stops counting first.
+func graceHoldEnd(periodEnd, processingUntil time.Time) time.Time {
+	limit := periodEnd.AddDate(0, 0, processingMaxDays)
+	if processingUntil.Before(limit) {
+		return processingUntil
+	}
+	return limit
+}
+
+// enqueueCheckAt queues sub's expiry check for at, or in a second once at has
+// passed. A duplicate does nothing: expireIfDue reads the live state.
+func (s *service) enqueueCheckAt(ctx context.Context, sub *subscriptionRecord, at time.Time) error {
+	check := events.SubscriptionCheck{
+		SubscriptionID: sub.ID, SubjectType: sub.SubjectType, SubjectID: sub.SubjectID, ExpectedEnd: at,
+	}
+	return events.EnqueueDelayed(ctx, s.querier(ctx), events.ExchangeBilling, events.RoutingKeySubscriptionCheck,
+		"billing", sub.SubjectID, check, max(time.Until(at), time.Second))
 }
 
 // cancelOnDeletion cancels the organization subscription when the organization is deleted.
@@ -848,11 +1082,24 @@ func (s *service) cancelOnDeletion(ctx context.Context, organizationID string) e
 		}
 		return fmt.Errorf("billing.cancelOnDeletion: %w", err)
 	}
-	ended := sub.Status == statusCancelled || sub.Status == statusExpired
 	return db.WithTx(ctx, s.pool, func(tx db.Querier) error {
 		ctx := db.WithQuerier(ctx, tx)
-		if !ended {
-			if err := s.repo.updateSubscriptionStatus(ctx, s.querier(ctx), sub.ID, statusCancelled); err != nil {
+		// Read again under the lock: a payment can have moved the status since.
+		if err := s.repo.lockSubscriptionForUpdate(ctx, s.querier(ctx), sub.ID); err != nil {
+			return fmt.Errorf("billing.cancelOnDeletion: %w", err)
+		}
+		sub, err := s.repo.findSubscriptionByID(ctx, s.querier(ctx), sub.ID)
+		if err != nil {
+			return fmt.Errorf("billing.cancelOnDeletion: %w", err)
+		}
+		if ended := sub.Status == statusCancelled || sub.Status == statusExpired; !ended {
+			var err error
+			if sub.Status == statusGrace {
+				err = s.repo.endGrace(ctx, s.querier(ctx), sub.ID, statusCancelled, time.Now())
+			} else {
+				err = s.repo.updateSubscriptionStatus(ctx, s.querier(ctx), sub.ID, statusCancelled)
+			}
+			if err != nil {
 				return fmt.Errorf("billing.cancelOnDeletion: %w", err)
 			}
 			if _, err := s.repo.insertHistory(ctx, s.querier(ctx), sub.ID, "cancel",

@@ -22,6 +22,7 @@ const STATUS_TONE: Record<string, StatusTone> = {
   trialing: "info",
   cancelled: "neutral",
   past_due: "warning",
+  grace: "warning",
   expired: "danger",
   pending: "warning",
   paid: "success",

@@ -1,0 +1,16 @@
+<!-- subject: {{if .PaymentProcessing}}Your payment is still processing{{else}}Your renewal is overdue{{end}} -->
+{{if .PaymentProcessing}}
+<h2>Payment Processing</h2>
+<p>Hi,</p>
+<p>Your <strong>{{.PlanName}}</strong> subscription for <strong>{{.OrganizationName}}</strong> has reached the end of its period, and the payment you started is still being processed.</p>
+<p>Access continues while it settles. If it has not arrived by <strong>{{.DueDate}}</strong>, the organization is suspended.</p>
+<p><a href="{{.ActionURL}}" style="display: inline-block; padding: 12px 24px; background: #161b1d; color: #fff; text-decoration: none; border-radius: 6px;">View Billing</a></p>
+<p style="color: #6b7280; font-size: 14px;">There is nothing else to pay while this payment is on its way.</p>
+{{else}}
+<h2>Renewal Overdue</h2>
+<p>Hi,</p>
+<p>The renewal of your <strong>{{.PlanName}}</strong> subscription for <strong>{{.OrganizationName}}</strong> has not been paid, and its period has ended.</p>
+<p>Access continues until <strong>{{.DueDate}}</strong>. Pay the renewal before then to keep the organization active; plan upgrades and new add-ons wait until it is paid.</p>
+<p><a href="{{.ActionURL}}" style="display: inline-block; padding: 12px 24px; background: #161b1d; color: #fff; text-decoration: none; border-radius: 6px;">Pay Renewal</a></p>
+<p style="color: #6b7280; font-size: 14px;">If you've already paid, you can ignore this email.</p>
+{{end}}

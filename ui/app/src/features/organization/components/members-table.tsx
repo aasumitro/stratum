@@ -79,7 +79,8 @@ function maskEmail(email: string): string {
 
 interface Props {
   organizationId: string
-  currentRole?: OrganizationRole
+  canManageMembers: boolean
+  canViewInvitations: boolean
 }
 
 /**
@@ -90,10 +91,14 @@ interface Props {
  * mobile (not the generic stacked label/value card every `DataTable`
  * consumer gets — a member row is simple enough to read at a glance without
  * repeating "Email:"/"Role:"/"Joined:" labels for every entry). Pending rows
- * only load for admins+, since the invitations-list endpoint is admin-gated
- * server-side.
+ * only load for a caller with invitations.view, which the invitations-list
+ * endpoint requires.
  */
-export function MembersTable({ organizationId, currentRole }: Props) {
+export function MembersTable({
+  organizationId,
+  canManageMembers: canManage,
+  canViewInvitations,
+}: Props) {
   const { t } = useTranslation()
   const { user } = useAuth()
   const navigate = useNavigate()
@@ -115,11 +120,9 @@ export function MembersTable({ organizationId, currentRole }: Props) {
   const [revokeTarget, setRevokeTarget] = useState<Invitation | null>(null)
   const [resendTarget, setResendTarget] = useState<Invitation | null>(null)
 
-  const canManage = currentRole === "owner" || currentRole === "admin"
-
   const { data, isLoading } = useOrganizationMembers(organizationId)
   const { data: invitationsData, isLoading: invitationsLoading } =
-    useOrganizationInvitations(organizationId, canManage)
+    useOrganizationInvitations(organizationId, canViewInvitations)
   const { mutate: changeRole } = useChangeMemberRole(organizationId)
   const { mutate: removeMember, isPending: removing } =
     useRemoveMember(organizationId)
@@ -449,6 +452,14 @@ export function MembersTable({ organizationId, currentRole }: Props) {
                                     )}
                                   />
                                 )}
+                                {row.data.mfa_enabled === false && (
+                                  <Badge
+                                    variant="outline"
+                                    className="text-[10px]"
+                                  >
+                                    {t("organization.members.noMfaBadge")}
+                                  </Badge>
+                                )}
                               </span>
                               <div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
                                 {row.data.email && (
@@ -569,6 +580,15 @@ export function MembersTable({ organizationId, currentRole }: Props) {
                               status="suspended"
                               label={t("organization.members.suspendedBadge")}
                             />
+                          )}
+                        {row.kind === "member" &&
+                          row.data.mfa_enabled === false && (
+                            <Badge
+                              variant="outline"
+                              className="shrink-0 text-[10px]"
+                            >
+                              {t("organization.members.noMfaBadge")}
+                            </Badge>
                           )}
                       </div>
                       {row.kind === "member" && (

@@ -2,11 +2,13 @@ package billing
 
 import (
 	"context"
+	"uuid"
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/aasumitro/stratum/internal/contracts"
+	"github.com/aasumitro/stratum/internal/platform/db"
 	"github.com/aasumitro/stratum/internal/platform/httpserver"
 	"github.com/aasumitro/stratum/internal/platform/httpserver/middleware"
 )
@@ -47,11 +49,11 @@ func NewHandlerEngineWithCaller(callerSub, ownerSub string) *gin.Engine {
 		c.Set("organization.organization", contracts.OrganizationInfo{
 			ID: "ws_01", Slug: "acme", Name: "Acme", Status: "active", OwnerID: ownerSub,
 		})
-		c.Set("organization.role", role)
+		middleware.SetAccess(c, contracts.Access{Role: role, Capabilities: contracts.BuiltInCapabilities(role)})
 		c.Next()
 	})
 	h := &handler{svc: nil}
-	ownerOnly := middleware.RequireRole(contracts.RoleOwner)
+	manageBilling := middleware.RequireCapability(contracts.CapBillingManage, "")
 	// GETs are member-visible; only mutations are owner-only — mirrors
 	// module.go's Register exactly so RBAC tests exercise the real wiring.
 	e.GET("/billing", h.getSubscription)
@@ -66,19 +68,19 @@ func NewHandlerEngineWithCaller(callerSub, ownerSub string) *gin.Engine {
 	e.GET("/billing/preview", h.previewInvoice)
 	e.GET("/billing/coupons", h.listEligibleCoupons)
 
-	e.PATCH("/billing/plan", ownerOnly, h.changePlan)
-	e.POST("/billing/downgrade/undo", ownerOnly, h.undoDowngrade)
-	e.POST("/billing/cancel", ownerOnly, h.cancelSubscription)
-	e.POST("/billing/cancel/undo", ownerOnly, h.undoCancellation)
-	e.POST("/billing/resume", ownerOnly, h.resumeSubscription)
-	e.POST("/billing/extend", ownerOnly, h.extendSubscription)
-	e.POST("/billing/activate", ownerOnly, h.activateTrialNow)
-	e.POST("/billing/invoices/:invoiceID/pay", ownerOnly, h.createPaymentLink)
-	e.POST("/billing/usage", ownerOnly, h.recordUsage)
-	e.POST("/billing/coupons/redeem", ownerOnly, h.redeemCoupon)
-	e.POST("/billing/addons", ownerOnly, h.attachAddon)
-	e.DELETE("/billing/addons/:addonID", ownerOnly, h.detachAddon)
-	e.POST("/billing/addons/:addonID/undo", ownerOnly, h.undoAddonQuantityChange)
+	e.PATCH("/billing/plan", manageBilling, h.changePlan)
+	e.POST("/billing/downgrade/undo", manageBilling, h.undoDowngrade)
+	e.POST("/billing/cancel", manageBilling, h.cancelSubscription)
+	e.POST("/billing/cancel/undo", manageBilling, h.undoCancellation)
+	e.POST("/billing/resume", manageBilling, h.resumeSubscription)
+	e.POST("/billing/extend", manageBilling, h.extendSubscription)
+	e.POST("/billing/activate", manageBilling, h.activateTrialNow)
+	e.POST("/billing/invoices/:invoiceID/pay", manageBilling, h.createPaymentLink)
+	e.POST("/billing/usage", manageBilling, h.recordUsage)
+	e.POST("/billing/coupons/redeem", manageBilling, h.redeemCoupon)
+	e.POST("/billing/addons", manageBilling, h.attachAddon)
+	e.DELETE("/billing/addons/:addonID", manageBilling, h.detachAddon)
+	e.POST("/billing/addons/:addonID/undo", manageBilling, h.undoAddonQuantityChange)
 	return e
 }
 
@@ -108,11 +110,28 @@ func (m *Module) CreatePaymentLinkForTest(ctx context.Context, invoiceID string)
 	return err
 }
 
+// InsertPaymentLinkForTest records a checkout for invoiceID the way
+// createPaymentLink does once its provider has answered, in its own transaction.
+func (m *Module) InsertPaymentLinkForTest(ctx context.Context, invoiceID, externalID string) error {
+	return db.WithTx(ctx, m.svc.pool, func(tx db.Querier) error {
+		url := "https://checkout.example/" + externalID
+		_, err := m.svc.repo.insertPaymentLink(ctx, tx, uuid.NewV7().String(), invoiceID, providerStripe, "USD", 900,
+			&externalID, &url, nil)
+		return err
+	})
+}
+
 // NewModuleForTest creates a Module backed by a real pool. A nil ref leaves
 // the tax rate unwired — tax defaults to 0 (see service.go's
 // optional-dependency comments).
 func NewModuleForTest(pool *pgxpool.Pool, ref referenceStub) *Module {
 	return New(pool, ProviderConfig{}, ref, nil, nil)
+}
+
+// NewModuleForTestWithSuspender is NewModuleForTest with suspender wired, so a
+// worker test can assert the unsuspend calls a handler makes.
+func NewModuleForTestWithSuspender(pool *pgxpool.Pool, suspender contracts.OrganizationSuspender) *Module {
+	return New(pool, ProviderConfig{}, nil, suspender, nil)
 }
 
 // NewWebhookModuleEngine creates a gin.Engine with both billing routes (authed)
@@ -160,7 +179,7 @@ func NewWebhookModuleEngineWithOrgReader(
 			ID: organizationID, Slug: "test-ws", Name: "Test WS",
 			Status: "active", OwnerID: authSub,
 		})
-		c.Set("organization.role", contracts.RoleOwner)
+		middleware.SetAccess(c, contracts.Access{Role: contracts.RoleOwner, Capabilities: contracts.BuiltInCapabilities(contracts.RoleOwner)})
 		c.Next()
 	}
 	noopMW := func(c *gin.Context) { c.Next() }
@@ -192,7 +211,7 @@ func NewModuleEngine(pool *pgxpool.Pool, authSub, organizationID string, ref ...
 			ID: organizationID, Slug: "test-ws", Name: "Test WS",
 			Status: "active", OwnerID: authSub,
 		})
-		c.Set("organization.role", contracts.RoleOwner)
+		middleware.SetAccess(c, contracts.Access{Role: contracts.RoleOwner, Capabilities: contracts.BuiltInCapabilities(contracts.RoleOwner)})
 		c.Next()
 	}
 	noopMW := func(c *gin.Context) { c.Next() }
@@ -223,7 +242,7 @@ func NewModuleEngineWithRealRLS(pool *pgxpool.Pool, authSub, organizationID stri
 			ID: organizationID, Slug: "test-ws", Name: "Test WS",
 			Status: "active", OwnerID: authSub,
 		})
-		c.Set("organization.role", contracts.RoleOwner)
+		middleware.SetAccess(c, contracts.Access{Role: contracts.RoleOwner, Capabilities: contracts.BuiltInCapabilities(contracts.RoleOwner)})
 		c.Next()
 	}
 	noopMW := func(c *gin.Context) { c.Next() }
@@ -233,4 +252,17 @@ func NewModuleEngineWithRealRLS(pool *pgxpool.Pool, authSub, organizationID stri
 		RLS: middleware.NewRLSTxMiddleware(pool), MFA: noopMW,
 	})
 	return e
+}
+
+// ReissuePendingRenewalForTest runs reissuePendingRenewal on subID in its own
+// transaction, the way a schedule change reissues a pending renewal.
+func ReissuePendingRenewalForTest(ctx context.Context, m *Module, pool *pgxpool.Pool, subID string) error {
+	return db.WithTx(ctx, pool, func(tx db.Querier) error {
+		ctx := db.WithQuerier(ctx, tx)
+		sub, err := m.svc.repo.findSubscriptionByID(ctx, tx, subID)
+		if err != nil {
+			return err
+		}
+		return m.svc.reissuePendingRenewal(ctx, sub)
+	})
 }

@@ -62,6 +62,9 @@ func (h *handler) listInvoices(c *gin.Context) {
 
 // listPaymentLinks godoc
 // @Summary      List payment links
+// @Description  The subscription's open checkouts (status pending, not yet expired) and the payments still on
+// @Description  their way (status processing: a checkout completed with a method that settles later, for 14 days
+// @Description  after the checkout was created), whatever the status of the invoice a processing one is for.
 // @Tags         billing
 // @Produce      json
 // @Security     BearerAuth
@@ -91,6 +94,7 @@ func (h *handler) listPaymentLinks(c *gin.Context) {
 // @Param        invoiceID       path      string  true  "Invoice ID"
 // @Success      201             {object}  response.Payload{data=paymentLinkRecord}
 // @Failure      403             {object}  response.Payload  "owner role required"
+// @Failure      409             {object}  response.Payload  "a payment of one of the subscription's invoices is processing, or of the renewal an ended subscription's end closed (PAYMENT_PROCESSING)"
 // @Failure      401             {object}  response.Payload  "missing/invalid auth token"
 // @Router       /organizations/{organizationID}/billing/invoices/{invoiceID}/pay [post]
 func (h *handler) createPaymentLink(c *gin.Context) {
@@ -178,6 +182,7 @@ func (h *handler) invoicePDF(c *gin.Context) {
 
 	pdfBytes, err := pdf.RenderInvoice(data, c.DefaultQuery("lang", "en"))
 	if err != nil {
+		response.LogInternal(c, "PDF_GENERATION_FAILED", err)
 		response.Error(
 			"PDF_GENERATION_FAILED",
 			"failed to generate invoice PDF",

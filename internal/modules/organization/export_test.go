@@ -50,43 +50,42 @@ func NewHandlerEngineWith(ownerID, callerRole string) *gin.Engine {
 		c.Set("organization.organization", contracts.OrganizationInfo{
 			ID: "ws_01", Slug: "acme", Name: "Acme", Status: "active", OwnerID: ownerID,
 		})
-		c.Set("organization.role", callerRole)
+		middleware.SetAccess(c, contracts.Access{Role: callerRole, Capabilities: contracts.BuiltInCapabilities(callerRole)})
 		c.Next()
 	})
 	h := &handler{svc: nil, pool: nil, cacheInval: nil, countryResolver: nil}
-	ownerOnly := middleware.RequireRole(contracts.RoleOwner)
-	adminUp := middleware.RequireRole(contracts.RoleOwner, contracts.RoleAdmin)
+	need := func(c contracts.Capability) gin.HandlerFunc { return middleware.RequireCapability(c, "") }
 	// organization CRUD
 	e.POST("/organizations", h.createOrganization)
 	e.GET("/organizations", h.listOrganizations)
 	e.GET("/organizations/ws_01", h.getOrganization)
-	e.PATCH("/organizations/ws_01", ownerOnly, h.updateOrganization)
-	e.DELETE("/organizations/ws_01", ownerOnly, h.deleteOrganization)
-	e.PATCH("/organizations/ws_01/settings", ownerOnly, h.updateSettings)
-	e.POST("/organizations/ws_01/transfer", ownerOnly, h.transferOwnership)
-	e.POST("/organizations/ws_01/suspend", ownerOnly, h.suspendOrganization)
-	e.POST("/organizations/ws_01/unsuspend", ownerOnly, h.unsuspendOrganization)
+	e.PATCH("/organizations/ws_01", need(contracts.CapSettingsGeneralEdit), h.updateOrganization)
+	e.DELETE("/organizations/ws_01", need(contracts.CapSettingsDangerDelete), h.deleteOrganization)
+	e.PATCH("/organizations/ws_01/settings", need(contracts.CapSettingsGeneralEdit), need(contracts.CapSettingsSecurityEdit), h.updateSettings)
+	e.POST("/organizations/ws_01/transfer", need(contracts.CapSettingsDangerTransfer), h.transferOwnership)
+	e.POST("/organizations/ws_01/suspend", need(contracts.CapSettingsDangerSuspend), h.suspendOrganization)
+	e.POST("/organizations/ws_01/unsuspend", need(contracts.CapSettingsDangerSuspend), h.unsuspendOrganization)
 	// members
 	e.GET("/organizations/ws_01/members", h.listMembers)
-	e.POST("/organizations/ws_01/members", adminUp, h.addMember)
-	e.POST("/organizations/ws_01/members/import", adminUp, h.importMembers)
-	e.DELETE("/organizations/ws_01/members/:authSub", adminUp, h.removeMember)
-	e.PATCH("/organizations/ws_01/members/:authSub/role", adminUp, h.updateMemberRole)
+	e.POST("/organizations/ws_01/members", need(contracts.CapMembersManage), h.addMember)
+	e.POST("/organizations/ws_01/members/import", need(contracts.CapMembersManage), h.importMembers)
+	e.DELETE("/organizations/ws_01/members/:authSub", need(contracts.CapMembersManage), h.removeMember)
+	e.PATCH("/organizations/ws_01/members/:authSub/role", need(contracts.CapMembersManage), h.updateMemberRole)
 	// invitations
-	e.GET("/organizations/ws_01/invitations", adminUp, h.listInvitations)
-	e.POST("/organizations/ws_01/invitations", adminUp, h.createInvitation)
+	e.GET("/organizations/ws_01/invitations", need(contracts.CapInvitationsView), h.listInvitations)
+	e.POST("/organizations/ws_01/invitations", need(contracts.CapInvitationsManage), h.createInvitation)
 	e.GET("/invitations/preview", h.previewInvitation)
 	e.POST("/invitations/accept", h.acceptInvitation)
 	e.POST("/invitations/decline", h.declineInvitation)
 	e.POST("/invitations/request-new", h.requestNewInvitation)
 	e.GET("/me/invitations", h.listMyInvitations)
 	// invite code
-	e.PATCH("/organizations/ws_01/invite-code", ownerOnly, h.toggleInviteCode)
+	e.PATCH("/organizations/ws_01/invite-code", need(contracts.CapInvitationsManageCode), h.toggleInviteCode)
 	e.GET("/organizations/join/preview", h.previewInviteCode)
 	e.POST("/organizations/join", h.joinByCode)
 	// audit
-	e.GET("/organizations/ws_01/audit-log", adminUp, h.auditLog)
-	e.GET("/organizations/ws_01/audit-log/export", adminUp, h.exportAuditLog)
+	e.GET("/organizations/ws_01/audit-log", need(contracts.CapAuditLogView), h.auditLog)
+	e.GET("/organizations/ws_01/audit-log/export", need(contracts.CapAuditLogView), h.exportAuditLog)
 	return e
 }
 
@@ -101,6 +100,17 @@ func NewModuleForTest(pool *pgxpool.Pool) *Module {
 // its own, regardless of what a stale upstream cache believes.
 func (m *Module) RemoveMemberForTest(ctx context.Context, organizationID, authSub string) error {
 	return m.svc.removeMember(ctx, organizationID, authSub)
+}
+
+// SuspendMemberForTest and UpdateMemberRoleForTest call the service directly,
+// past the handler's owner check, to reach the owner check made under the
+// organization lock.
+func (m *Module) SuspendMemberForTest(ctx context.Context, organizationID, authSub string) error {
+	return m.svc.suspendMember(ctx, organizationID, authSub)
+}
+
+func (m *Module) UpdateMemberRoleForTest(ctx context.Context, organizationID, authSub, role string) error {
+	return m.svc.updateMemberRole(ctx, organizationID, authSub, role)
 }
 
 // NewModuleEngine creates a full gin.Engine backed by a real DB module.
@@ -303,4 +313,30 @@ func NewModuleEngineWithUserReader(pool *pgxpool.Pool, authSub string, ur contra
 	api := e.Group("/api")
 	mod.Register(api, httpserver.RouteDeps{Auth: authMW, RateLimit: noopGate, Org: orgMW, MFA: noopGate})
 	return e
+}
+
+// NewModuleEngineWithSession is NewModuleEngineWithUserReader with the
+// token's assurance level ("aal1"/"aal2") set, for the require-MFA policy.
+func NewModuleEngineWithSession(pool *pgxpool.Pool, authSub, aal string, ur contracts.UserReader) *gin.Engine {
+	gin.SetMode(gin.TestMode)
+	mod := New(pool, testSecretEncryptionKey, "", 1)
+	if ur != nil {
+		mod.SetUserReader(ur)
+	}
+	e := gin.New()
+	authMW := func(c *gin.Context) {
+		c.Set("auth.claims", middleware.Claims{Subject: authSub, Raw: jwtgo.MapClaims{"aal": aal}})
+		c.Next()
+	}
+	orgMW := middleware.NewOrganizationMiddleware(mod)
+	noopGate := func(c *gin.Context) { c.Next() }
+	api := e.Group("/api")
+	mod.Register(api, httpserver.RouteDeps{Auth: authMW, RateLimit: noopGate, Org: orgMW, MFA: noopGate})
+	return e
+}
+
+// TransferOwnershipForTest calls transferOwnership directly, the way a request
+// whose owner check passed on a stale (cached) role reaches it.
+func TransferOwnershipForTest(ctx context.Context, m *Module, organizationID, currentOwner, target string) error {
+	return m.svc.transferOwnership(ctx, organizationID, currentOwner, target)
 }

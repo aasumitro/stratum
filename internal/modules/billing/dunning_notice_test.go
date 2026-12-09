@@ -36,7 +36,9 @@ func seedDunningCase(t *testing.T, pool *pgxpool.Pool, orgID, subStatus, kind, i
 	}
 	subID := getSubscriptionID(pool, orgID)
 	if _, err := pool.Exec(t.Context(),
-		`UPDATE billing.subscriptions SET status = $1, trial_end = NULL WHERE id = $2`, subStatus, subID); err != nil {
+		`UPDATE billing.subscriptions SET status = $1, trial_end = NULL,
+		    grace_until = CASE WHEN $1 = 'grace' THEN now() + interval '1 day' END
+		WHERE id = $2`, subStatus, subID); err != nil {
 		t.Fatalf("set subscription status: %v", err)
 	}
 	var invID string
@@ -52,9 +54,10 @@ func seedDunningCase(t *testing.T, pool *pgxpool.Pool, orgID, subStatus, kind, i
 // TestIntegration_DunningNotice_ForwardsOnlyWhileInvoiceIsDue covers every
 // branch of the day-3 dunning gate: the scheduled notice is forwarded only
 // while its invoice is still pending, backs the subscription's own period,
-// and the subscription has not ended. A renewal that was paid, superseded
-// (void) or failed by expiry, an additive invoice, and a cancelled
-// subscription all drop it.
+// and the subscription has not ended (grace counts as live), with no payment
+// of the subscription processing. A renewal that was paid, superseded (void) or failed by expiry,
+// an additive invoice, a cancelled subscription, and a payment already on its
+// way (TestIntegration_DunningNotice_PaymentProcessing) all drop it.
 func TestIntegration_DunningNotice_ForwardsOnlyWhileInvoiceIsDue(t *testing.T) {
 	cases := []struct {
 		name, orgID, kind, invStatus, subStatus string
@@ -68,6 +71,7 @@ func TestIntegration_DunningNotice_ForwardsOnlyWhileInvoiceIsDue(t *testing.T) {
 		{"pending extension", "00000000-0000-0000-0000-000000000a86", "extension", "pending", "active", 0},
 		{"pending addon increase", "00000000-0000-0000-0000-000000000a87", "addon_increase", "pending", "active", 0},
 		{"cancelled subscription", "00000000-0000-0000-0000-000000000a88", "subscription", "pending", "cancelled", 0},
+		{"pending renewal in grace", "00000000-0000-0000-0000-0000000096a1", "subscription", "pending", "grace", 1},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -83,6 +87,24 @@ func TestIntegration_DunningNotice_ForwardsOnlyWhileInvoiceIsDue(t *testing.T) {
 				t.Errorf("outbox %s: want %d, got %d", events.RoutingKeyInvoicePaymentReminder, tc.want, got)
 			}
 		})
+	}
+}
+
+// TestIntegration_DunningNotice_PaymentProcessing: a reminder to pay an invoice whose
+// payment is already on its way would ask for a payment Pay refuses, so it is dropped.
+func TestIntegration_DunningNotice_PaymentProcessing(t *testing.T) {
+	pool := testPoolBilling(t)
+	const orgID = "00000000-0000-0000-0000-0000000096a2"
+	setupBillingTest(t, pool, orgID)
+	invID := seedDunningCase(t, pool, orgID, "grace", "subscription", "pending")
+	seedLinkWithStatus(t, pool, invID, "cs_96a2", "processing")
+
+	mod := billing.NewModuleForTest(pool, nil)
+	if err := mod.Worker.HandleSubscriptionPaymentRemind(t.Context(), encodeInvoiceFailedBody(t, orgID, invID)); err != nil {
+		t.Fatalf("HandleSubscriptionPaymentRemind: %v", err)
+	}
+	if got := countOrgOutboxRows(t, pool, events.RoutingKeyInvoicePaymentReminder, orgID); got != 0 {
+		t.Errorf("outbox %s: want 0, got %d", events.RoutingKeyInvoicePaymentReminder, got)
 	}
 }
 

@@ -3,6 +3,7 @@ package middleware_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	jwtgo "github.com/golang-jwt/jwt/v5"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/aasumitro/stratum/internal/contracts"
 	"github.com/aasumitro/stratum/internal/platform/httpserver/middleware"
@@ -94,47 +96,56 @@ func TestRequireMFAIfEnabled_FailsClosed_OnLookupError(t *testing.T) {
 	}
 }
 
-// --- RequireRole ---
+// --- RequireCapability ---
 
-func makeRoleEngine(callerRole string, allowed ...string) *gin.Engine {
+func makeCapabilityEngine(access *contracts.Access, capability contracts.Capability, resourceParam string) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	e := gin.New()
 	e.Use(func(c *gin.Context) {
-		if callerRole != "" {
-			c.Set("organization.role", callerRole)
+		if access != nil {
+			middleware.SetAccess(c, *access)
 		}
 		c.Next()
 	})
-	e.GET("/test", middleware.RequireRole(allowed...), func(c *gin.Context) {
+	e.GET("/test/:webhookID", middleware.RequireCapability(capability, resourceParam), func(c *gin.Context) {
 		c.Status(http.StatusOK)
 	})
 	return e
 }
 
-func TestRequireRole_Allows_MatchingRole(t *testing.T) {
-	e := makeRoleEngine("owner", "owner", "admin")
-	w := httptest.NewRecorder()
-	e.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/test", nil))
-	if w.Code != http.StatusOK {
-		t.Errorf("want 200, got %d", w.Code)
+func TestRequireCapability(t *testing.T) {
+	member := &contracts.Access{
+		Role:         contracts.RoleMember,
+		Capabilities: []contracts.Capability{contracts.CapAuditLogView},
+		Resources:    map[string][]contracts.Capability{"wh-1": {contracts.CapWebhooksManage, contracts.CapWebhooksView}},
 	}
-}
-
-func TestRequireRole_Rejects_WrongRole(t *testing.T) {
-	e := makeRoleEngine("member", "owner", "admin")
-	w := httptest.NewRecorder()
-	e.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/test", nil))
-	if w.Code != http.StatusForbidden {
-		t.Errorf("want 403, got %d", w.Code)
+	cases := []struct {
+		name          string
+		access        *contracts.Access
+		capability    contracts.Capability
+		resourceParam string
+		path          string
+		want          int
+	}{
+		{"held on the organization", member, contracts.CapAuditLogView, "", "/test/wh-2", http.StatusOK},
+		{"not held", member, contracts.CapBillingManage, "", "/test/wh-1", http.StatusForbidden},
+		{"held on the named resource", member, contracts.CapWebhooksManage, "webhookID", "/test/wh-1", http.StatusOK},
+		{"held on another resource", member, contracts.CapWebhooksManage, "webhookID", "/test/wh-2", http.StatusForbidden},
+		{"a resource grant is not organization-wide", member, contracts.CapWebhooksManage, "", "/test/wh-1", http.StatusForbidden},
+		{"no access in context", nil, contracts.CapMembersView, "", "/test/wh-1", http.StatusForbidden},
 	}
-}
-
-func TestRequireRole_Rejects_NoRole(t *testing.T) {
-	e := makeRoleEngine("", "owner")
-	w := httptest.NewRecorder()
-	e.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/test", nil))
-	if w.Code != http.StatusForbidden {
-		t.Errorf("want 403, got %d", w.Code)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			makeCapabilityEngine(tc.access, tc.capability, tc.resourceParam).
+				ServeHTTP(w, httptest.NewRequest(http.MethodGet, tc.path, nil))
+			if w.Code != tc.want {
+				t.Fatalf("want %d, got %d", tc.want, w.Code)
+			}
+			if tc.want == http.StatusForbidden && strings.TrimSpace(w.Body.String()) != `{"error":"insufficient permissions"}` {
+				t.Errorf("denial body = %s", w.Body)
+			}
+		})
 	}
 }
 
@@ -150,8 +161,11 @@ type stubWsReader struct {
 func (s stubWsReader) GetOrganizationByID(_ context.Context, _ string) (*contracts.OrganizationInfo, error) {
 	return s.ws, s.wsErr
 }
-func (s stubWsReader) GetMemberRole(_ context.Context, _, _ string) (string, error) {
-	return s.role, s.roleErr
+func (s stubWsReader) GetMemberAccess(_ context.Context, _, _ string) (contracts.Access, error) {
+	if s.roleErr != nil || s.role == "" {
+		return contracts.Access{}, s.roleErr
+	}
+	return contracts.Access{Role: s.role, Capabilities: contracts.BuiltInCapabilities(s.role)}, nil
 }
 func (s stubWsReader) ListMemberAuthSubs(_ context.Context, _ string) ([]string, error) {
 	return nil, nil
@@ -196,7 +210,7 @@ func TestOrganizationMiddleware_MissingOrganizationID(t *testing.T) {
 }
 
 func TestOrganizationMiddleware_OrganizationNotFound(t *testing.T) {
-	e := makeOrganizationEngine(stubWsReader{wsErr: errors.New("not found")})
+	e := makeOrganizationEngine(stubWsReader{wsErr: fmt.Errorf("organization.GetOrganizationByID: %w", pgx.ErrNoRows)})
 	w := httptest.NewRecorder()
 	e.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/organizations/ws-01/test", nil))
 	if w.Code != http.StatusNotFound {
@@ -232,13 +246,50 @@ func TestOrganizationMiddleware_Suspended_UnsuspendStaysReachable(t *testing.T) 
 	}
 }
 
-func TestOrganizationMiddleware_NotMember(t *testing.T) {
+// The membership check fails closed: a not-found error is a 403 even if a
+// reader also hands back a role.
+func TestOrganizationMiddleware_NotMember_RoleWithNotFoundIsForbidden(t *testing.T) {
 	ws := &contracts.OrganizationInfo{ID: "ws-01", Status: "active"}
-	e := makeOrganizationEngine(stubWsReader{ws: ws, roleErr: errors.New("not a member")})
+	e := makeOrganizationEngine(stubWsReader{ws: ws, role: "admin", roleErr: fmt.Errorf("x: %w", pgx.ErrNoRows)})
 	w := httptest.NewRecorder()
 	e.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/organizations/ws-01/test", nil))
 	if w.Code != http.StatusForbidden {
 		t.Errorf("want 403, got %d", w.Code)
+	}
+}
+
+func TestOrganizationMiddleware_NotMember(t *testing.T) {
+	ws := &contracts.OrganizationInfo{ID: "ws-01", Status: "active"}
+	e := makeOrganizationEngine(stubWsReader{ws: ws, roleErr: fmt.Errorf("organization.getMemberAccess: %w", pgx.ErrNoRows)})
+	w := httptest.NewRecorder()
+	e.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/organizations/ws-01/test", nil))
+	if w.Code != http.StatusForbidden {
+		t.Errorf("want 403, got %d", w.Code)
+	}
+}
+
+// A lookup that fails for any reason other than a missing row is a retryable
+// 503, not a 404 or 403 that would tell the client the organization or its
+// membership does not exist.
+func TestOrganizationMiddleware_LookupFailureIsUnavailable(t *testing.T) {
+	active := &contracts.OrganizationInfo{ID: "ws-01", Status: "active"}
+	cases := map[string]struct {
+		reader   stubWsReader
+		wantCode string
+	}{
+		"organization lookup": {stubWsReader{wsErr: errors.New("connection refused")}, "ORGANIZATION_UNAVAILABLE"},
+		"membership lookup":   {stubWsReader{ws: active, roleErr: errors.New("connection refused")}, "MEMBERSHIP_UNAVAILABLE"},
+	}
+	for name, tc := range cases {
+		e := makeOrganizationEngine(tc.reader)
+		w := httptest.NewRecorder()
+		e.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/organizations/ws-01/test", nil))
+		if w.Code != http.StatusServiceUnavailable {
+			t.Errorf("%s: want 503, got %d", name, w.Code)
+		}
+		if !strings.Contains(w.Body.String(), tc.wantCode) {
+			t.Errorf("%s: body %q, want code %s", name, w.Body, tc.wantCode)
+		}
 	}
 }
 
@@ -380,5 +431,48 @@ func TestActivationGate_ReadsOnlyWhenItCouldRefuse(t *testing.T) {
 				t.Errorf("want no read, got %d", gate.calls)
 			}
 		})
+	}
+}
+
+// --- require MFA ---
+
+func makeRequireMFAEngine(aal string) *gin.Engine {
+	gin.SetMode(gin.TestMode)
+	e := gin.New()
+	e.Use(func(c *gin.Context) {
+		c.Set("auth.claims", middleware.Claims{Subject: "sub_test", Raw: jwtgo.MapClaims{"aal": aal}})
+		c.Next()
+	})
+	orgMW := middleware.NewOrganizationMiddleware(stubWsReader{
+		ws:   &contracts.OrganizationInfo{ID: "ws-01", Status: "active", RequireMFA: true},
+		role: "member",
+	})
+	ok := func(c *gin.Context) { c.Status(http.StatusOK) }
+	e.GET("/api/organizations/:organizationID/test", orgMW, ok)
+	e.POST("/api/organizations/:organizationID/leave", orgMW, ok)
+	return e
+}
+
+// An organization that requires MFA refuses an aal1 session on every route
+// except leave, and admits an aal2 session.
+func TestOrganizationMiddleware_RequireMFA(t *testing.T) {
+	cases := []struct {
+		aal, method, path string
+		want              int
+	}{
+		{"aal1", http.MethodGet, "/api/organizations/ws-01/test", http.StatusForbidden},
+		{"", http.MethodGet, "/api/organizations/ws-01/test", http.StatusForbidden},
+		{"aal2", http.MethodGet, "/api/organizations/ws-01/test", http.StatusOK},
+		{"aal1", http.MethodPost, "/api/organizations/ws-01/leave", http.StatusOK},
+	}
+	for _, tc := range cases {
+		w := httptest.NewRecorder()
+		makeRequireMFAEngine(tc.aal).ServeHTTP(w, httptest.NewRequest(tc.method, tc.path, nil))
+		if w.Code != tc.want {
+			t.Errorf("%s %s with aal %q: want %d, got %d", tc.method, tc.path, tc.aal, tc.want, w.Code)
+		}
+		if tc.want == http.StatusForbidden && !strings.Contains(w.Body.String(), "ORGANIZATION_MFA_REQUIRED") {
+			t.Errorf("%s with aal %q: want code ORGANIZATION_MFA_REQUIRED, got %s", tc.path, tc.aal, w.Body)
+		}
 	}
 }

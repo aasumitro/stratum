@@ -1,7 +1,14 @@
 import type { PlanPrices } from "@/types/reference"
 
 export type SubscriptionStatus =
-  "trialing" | "active" | "cancelled" | "past_due" | "expired"
+  | "trialing"
+  | "active"
+  | "cancelled"
+  | "past_due"
+  | "expired"
+  // The period ended with its renewal unpaid: access continues until
+  // grace_until, and what would add to what the renewal pays for waits.
+  | "grace"
 export type BillingCycle = "monthly" | "yearly"
 export type CancelReason =
   | "too_expensive"
@@ -20,6 +27,7 @@ export type HistoryAction =
   | "expire"
   | "extend"
   | "addon_change"
+  | "grace"
 
 export interface Subscription {
   id: string
@@ -48,6 +56,9 @@ export interface Subscription {
   scheduled_cycle?: BillingCycle
   scheduled_cancel_at?: string
   scheduled_effective_at?: string
+  // While status is "grace": when access ends unless the renewal is paid, or
+  // a payment of it is processing. After grace ended unpaid: when it did.
+  grace_until?: string
   created_at: string
   updated_at: string
 }
@@ -82,6 +93,8 @@ export interface PaymentLink {
   amount_cents: number
   external_id?: string
   url?: string
+  // "processing": the customer completed the checkout with a method that
+  // settles later; the invoice cannot be paid again meanwhile.
   status: string
   expires_at?: string
   created_at: string

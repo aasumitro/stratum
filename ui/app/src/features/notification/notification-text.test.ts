@@ -67,6 +67,26 @@ describe("notificationDisplayText", () => {
     expect(body).toContain("free trial")
   })
 
+  it("picks the processing variant of the grace notice when payload.payment_processing is true", async () => {
+    await i18n.changeLanguage("en")
+    const translate = (processing: boolean) =>
+      notificationDisplayText(
+        baseNotification({
+          channel: "subscription_grace",
+          payload: {
+            access_until: "Dec 9, 2026",
+            payment_processing: processing,
+          },
+        }),
+        i18n.t.bind(i18n),
+        i18n.exists.bind(i18n)
+      )
+    expect(translate(true).subject).toBe("Payment processing")
+    expect(translate(true).body).toContain("still being processed")
+    expect(translate(false).subject).toBe("Renewal overdue")
+    expect(translate(false).body).toContain("Dec 9, 2026")
+  })
+
   it("falls back to raw subject/body when payload is empty (pre-payload row)", () => {
     const n = baseNotification({ payload: {} })
     const result = notificationDisplayText(

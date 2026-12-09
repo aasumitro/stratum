@@ -2091,7 +2091,9 @@ func TestIntegration_ExpireIfDue_PastDue_ExpiresAndFailsInvoices(t *testing.T) {
 	}
 
 	subID := getSubscriptionID(pool, orgID)
-	past := time.Now().Add(-time.Hour).Truncate(time.Second)
+	// Ended longer ago than the grace period lasts: the check finds those days
+	// already had and ends the subscription directly.
+	past := time.Now().AddDate(0, 0, -8).Truncate(time.Second)
 	if _, err := pool.Exec(t.Context(),
 		`UPDATE billing.subscriptions SET status = 'past_due', period_end = $1, trial_end = NULL WHERE id = $2`,
 		past, subID); err != nil {
@@ -2160,7 +2162,9 @@ func TestIntegration_ExpireIfDue_Active_FailsInvoices_NoInvoiceFailedEvent(t *te
 	}
 
 	subID := getSubscriptionID(pool, orgID)
-	past := time.Now().Add(-time.Hour).Truncate(time.Second)
+	// Ended longer ago than the grace period lasts: the check finds those days
+	// already had and ends the subscription directly.
+	past := time.Now().AddDate(0, 0, -8).Truncate(time.Second)
 	if _, err := pool.Exec(t.Context(),
 		`UPDATE billing.subscriptions SET status = 'active', period_end = $1, trial_end = NULL WHERE id = $2`,
 		past, subID); err != nil {
@@ -2278,10 +2282,12 @@ func TestIntegration_StripeWebhook_AsyncPaymentSucceeded_MarksInvoicePaid(t *tes
 	}
 }
 
-// TestIntegration_StripeWebhook_AsyncPaymentFailed_FailsLink: the failure
-// counterpart — checkout.session.async_payment_failed marks the payment
-// link failed like an expired checkout does.
-func TestIntegration_StripeWebhook_AsyncPaymentFailed_FailsLink(t *testing.T) {
+// TestIntegration_StripeWebhook_AsyncPaymentFailed_ClosesLink: the failure
+// counterpart — checkout.session.async_payment_failed applies the failure and
+// closes its checkout for good (the link is expired, so a redelivered report
+// for it cannot make it payable again), while the invoice stays payable on a
+// new link.
+func TestIntegration_StripeWebhook_AsyncPaymentFailed_ClosesLink(t *testing.T) {
 	pool := testPoolBilling(t)
 	const (
 		user  = "integ_billing_wh_stripe_async_fail_user"
@@ -2309,8 +2315,8 @@ func TestIntegration_StripeWebhook_AsyncPaymentFailed_FailsLink(t *testing.T) {
 	var linkStatus, invStatus string
 	pool.QueryRow(t.Context(), `SELECT status FROM billing.payment_links WHERE id = $1`, linkID).Scan(&linkStatus)
 	pool.QueryRow(t.Context(), `SELECT status FROM billing.invoices WHERE id = $1`, invID).Scan(&invStatus)
-	if linkStatus != "failed" || invStatus != "pending" {
-		t.Errorf("want link failed and invoice still pending (payable on a new link), got link=%q invoice=%q", linkStatus, invStatus)
+	if linkStatus != "expired" || invStatus != "pending" {
+		t.Errorf("want link closed and invoice still pending (payable on a new link), got link=%q invoice=%q", linkStatus, invStatus)
 	}
 }
 
@@ -2344,6 +2350,179 @@ func TestIntegration_XenditWebhook_MarksInvoicePaid(t *testing.T) {
 	pool.QueryRow(t.Context(), `SELECT status FROM billing.invoices WHERE id = $1`, invID).Scan(&invStatus)
 	if invStatus != "paid" {
 		t.Errorf("invoice: want status=paid, got %q", invStatus)
+	}
+}
+
+// A SETTLED callback is the same payment as PAID: on its own it pays the invoice,
+// and after a PAID it is a duplicate that records nothing twice.
+func TestIntegration_XenditWebhook_SettledIsThePayment(t *testing.T) {
+	cases := []struct {
+		name, orgID, extID string
+		statuses           []string
+	}{
+		{"settled alone", "00000000-0000-0000-0000-000000000fb1", "xendit_inv_fb1", []string{"SETTLED"}},
+		{"paid then settled", "00000000-0000-0000-0000-000000000fb2", "xendit_inv_fb2", []string{"PAID", "SETTLED"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			pool := testPoolBilling(t)
+			user := "integ_billing_wh_xendit_settled_" + tc.orgID[len(tc.orgID)-3:]
+			setupBillingTest(t, pool, tc.orgID)
+			mod := billing.NewModuleForTest(pool, nil)
+			if err := mod.Worker.HandleOrganizationCreated(t.Context(), encodeOrganizationCreatedEventFor(tc.orgID, user)); err != nil {
+				t.Fatalf("provision: %v", err)
+			}
+			subID := getSubscriptionID(pool, tc.orgID)
+			invID := seedInvoice(pool, subID, "IDR", 13500)
+			seedPaymentLink(pool, invID, tc.extID, "xendit", "IDR", 13500)
+
+			e := billing.NewWebhookModuleEngine(pool, user, tc.orgID)
+			for _, status := range tc.statuses {
+				w := httptest.NewRecorder()
+				e.ServeHTTP(w, httpserver.JSONTestRequest(http.MethodPost, "/webhooks/xendit",
+					`{"id":"`+tc.extID+`","status":"`+status+`"}`))
+				if w.Code != http.StatusOK {
+					t.Fatalf("%s webhook: want 200, got %d: %s", status, w.Code, w.Body)
+				}
+			}
+
+			var invStatus string
+			var payments int
+			pool.QueryRow(t.Context(), `SELECT status FROM billing.invoices WHERE id = $1`, invID).Scan(&invStatus)
+			pool.QueryRow(t.Context(), `SELECT count(*) FROM billing.payments WHERE invoice_id = $1`, invID).Scan(&payments)
+			if invStatus != "paid" || payments != 1 {
+				t.Errorf("want the invoice paid once, got status %q and %d payments", invStatus, payments)
+			}
+			// Both statuses share one dedup key: a single marker, keyed as PAID.
+			var markers []string
+			rows, err := pool.Query(t.Context(),
+				`SELECT event_id FROM billing.webhook_events WHERE provider = 'xendit' AND event_id LIKE $1 || '%'`, tc.extID)
+			if err != nil {
+				t.Fatalf("read markers: %v", err)
+			}
+			for rows.Next() {
+				var id string
+				if err := rows.Scan(&id); err != nil {
+					t.Fatalf("scan marker: %v", err)
+				}
+				markers = append(markers, id)
+			}
+			if err := rows.Err(); err != nil {
+				t.Fatalf("read markers: %v", err)
+			}
+			rows.Close()
+			if len(markers) != 1 || markers[0] != tc.extID+"_PAID" {
+				t.Errorf("want one marker %s_PAID, got %v", tc.extID, markers)
+			}
+		})
+	}
+}
+
+// A PENDING or unrecognized Xendit status never reopens a closed checkout: an
+// expired link stays expired and its invoice is left alone.
+func TestIntegration_XenditWebhook_NonTerminalStatusChangesNothing(t *testing.T) {
+	pool := testPoolBilling(t)
+	const (
+		user  = "integ_billing_wh_xendit_nonterminal"
+		orgID = "00000000-0000-0000-0000-000000000fc1"
+		extID = "xendit_inv_fc1"
+	)
+	setupBillingTest(t, pool, orgID)
+	mod := billing.NewModuleForTest(pool, nil)
+	if err := mod.Worker.HandleOrganizationCreated(t.Context(), encodeOrganizationCreatedEventFor(orgID, user)); err != nil {
+		t.Fatalf("provision: %v", err)
+	}
+	subID := getSubscriptionID(pool, orgID)
+	invID := seedInvoice(pool, subID, "IDR", 13500)
+	seedPaymentLink(pool, invID, extID, "xendit", "IDR", 13500)
+
+	e := billing.NewWebhookModuleEngine(pool, user, orgID)
+	for _, status := range []string{"EXPIRED", "PENDING", "SOMETHING_NEW"} {
+		w := httptest.NewRecorder()
+		e.ServeHTTP(w, httpserver.JSONTestRequest(http.MethodPost, "/webhooks/xendit", `{"id":"`+extID+`","status":"`+status+`"}`))
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s webhook: want 200, got %d: %s", status, w.Code, w.Body)
+		}
+	}
+	var linkStatus, invStatus string
+	if err := pool.QueryRow(t.Context(), `SELECT status FROM billing.payment_links WHERE external_id = $1`, extID).Scan(&linkStatus); err != nil {
+		t.Fatalf("read link: %v", err)
+	}
+	if err := pool.QueryRow(t.Context(), `SELECT status FROM billing.invoices WHERE id = $1`, invID).Scan(&invStatus); err != nil {
+		t.Fatalf("read invoice: %v", err)
+	}
+	if linkStatus != "expired" || invStatus != "pending" {
+		t.Errorf("want the link to stay expired and the invoice pending, got link %q, invoice %q", linkStatus, invStatus)
+	}
+	// The handler drops a non-terminal status before processing it, so it leaves
+	// no idempotency marker (only EXPIRED was processed).
+	var markers int
+	if err := pool.QueryRow(t.Context(), `
+		SELECT count(*) FROM billing.webhook_events WHERE provider = 'xendit' AND event_id LIKE $1 || '%'`,
+		extID).Scan(&markers); err != nil {
+		t.Fatalf("read markers: %v", err)
+	}
+	if markers != 1 {
+		t.Errorf("want only the EXPIRED marker, got %d markers", markers)
+	}
+}
+
+// A closed Stripe checkout is not reopened by a later "completed but unpaid"
+// report (an async payment method finishing after the link was expired here).
+func TestIntegration_StripeWebhook_PendingNeverReopensAnExpiredLink(t *testing.T) {
+	pool := testPoolBilling(t)
+	const (
+		user  = "integ_billing_wh_stripe_reopen"
+		orgID = "00000000-0000-0000-0000-000000000fc2"
+		extID = "cs_test_fc2"
+	)
+	setupBillingTest(t, pool, orgID)
+	mod := billing.NewModuleForTest(pool, nil)
+	if err := mod.Worker.HandleOrganizationCreated(t.Context(), encodeOrganizationCreatedEventFor(orgID, user)); err != nil {
+		t.Fatalf("provision: %v", err)
+	}
+	subID := getSubscriptionID(pool, orgID)
+	invID := seedInvoice(pool, subID, "USD", 1500)
+	seedPaymentLink(pool, invID, extID, "stripe", "USD", 1500)
+	if _, err := pool.Exec(t.Context(), `UPDATE billing.payment_links SET status = 'expired' WHERE external_id = $1`, extID); err != nil {
+		t.Fatalf("expire link: %v", err)
+	}
+
+	w := httptest.NewRecorder()
+	billing.NewWebhookModuleEngine(pool, user, orgID).ServeHTTP(w, httpserver.JSONTestRequest(http.MethodPost, "/webhooks/stripe",
+		`{"type":"checkout.session.completed","data":{"object":{"id":"`+extID+`","payment_status":"unpaid"}}}`))
+	if w.Code != http.StatusOK {
+		t.Fatalf("webhook: want 200, got %d: %s", w.Code, w.Body)
+	}
+	var linkStatus string
+	if err := pool.QueryRow(t.Context(), `SELECT status FROM billing.payment_links WHERE external_id = $1`, extID).Scan(&linkStatus); err != nil {
+		t.Fatalf("read link: %v", err)
+	}
+	if linkStatus != "expired" {
+		t.Errorf("link: want it to stay expired, got %q", linkStatus)
+	}
+
+	// The async payment then succeeds: the money still applies to the expired link.
+	w = httptest.NewRecorder()
+	billing.NewWebhookModuleEngine(pool, user, orgID).ServeHTTP(w, httpserver.JSONTestRequest(http.MethodPost, "/webhooks/stripe",
+		`{"type":"checkout.session.async_payment_succeeded","data":{"object":{"id":"`+extID+`","payment_status":"paid"}}}`))
+	if w.Code != http.StatusOK {
+		t.Fatalf("succeeded webhook: want 200, got %d: %s", w.Code, w.Body)
+	}
+	var invStatus string
+	var payments int
+	if err := pool.QueryRow(t.Context(), `SELECT status FROM billing.payment_links WHERE external_id = $1`, extID).Scan(&linkStatus); err != nil {
+		t.Fatalf("read link: %v", err)
+	}
+	if err := pool.QueryRow(t.Context(), `SELECT status FROM billing.invoices WHERE id = $1`, invID).Scan(&invStatus); err != nil {
+		t.Fatalf("read invoice: %v", err)
+	}
+	if err := pool.QueryRow(t.Context(), `SELECT count(*) FROM billing.payments WHERE invoice_id = $1`, invID).Scan(&payments); err != nil {
+		t.Fatalf("read payments: %v", err)
+	}
+	if linkStatus != "paid" || invStatus != "paid" || payments != 1 {
+		t.Errorf("after the async success: want link paid, invoice paid, one payment; got link %q, invoice %q, %d payments",
+			linkStatus, invStatus, payments)
 	}
 }
 
@@ -4658,10 +4837,11 @@ func TestIntegration_Webhook_ConcurrentFailedDeliveries_AppliesOnce(t *testing.T
 		t.Errorf("want exactly 1 payment-remind and 1 payment-final delayed outbox row, got remind=%d final=%d", remindCount, finalCount)
 	}
 
+	// The checkout's own failure closes it.
 	var linkStatus string
 	pool.QueryRow(t.Context(), `SELECT status FROM billing.payment_links WHERE invoice_id = $1`, invID).Scan(&linkStatus)
-	if linkStatus != "failed" {
-		t.Errorf("payment_link: want status=failed, got %q", linkStatus)
+	if linkStatus != "expired" {
+		t.Errorf("payment_link: want status=expired, got %q", linkStatus)
 	}
 }
 
@@ -6799,7 +6979,7 @@ func TestIntegration_PreviewInvoice_Downgrade_IncludesOverage(t *testing.T) {
 			ID: wsID1, Slug: "test-ws", Name: "Test WS",
 			Status: "active", OwnerID: user,
 		})
-		c.Set("organization.role", contracts.RoleOwner)
+		middleware.SetAccess(c, contracts.Access{Role: contracts.RoleOwner, Capabilities: contracts.BuiltInCapabilities(contracts.RoleOwner)})
 		c.Next()
 	}
 	noopMW := func(c *gin.Context) { c.Next() }
@@ -6907,7 +7087,7 @@ func TestIntegration_PreviewInvoice_ScheduledNothingScheduled_OverageNil(t *test
 	authMW := func(c *gin.Context) { c.Set("auth.claims", middleware.Claims{Subject: user}); c.Next() }
 	orgMW := func(c *gin.Context) {
 		c.Set("organization.organization", contracts.OrganizationInfo{ID: wsID1, Status: "active", OwnerID: user})
-		c.Set("organization.role", contracts.RoleOwner)
+		middleware.SetAccess(c, contracts.Access{Role: contracts.RoleOwner, Capabilities: contracts.BuiltInCapabilities(contracts.RoleOwner)})
 		c.Next()
 	}
 	noopMW := func(c *gin.Context) { c.Next() }
@@ -6967,7 +7147,7 @@ func TestIntegration_PreviewInvoice_ScheduledPlanDowngrade_OverLimit_OveragePopu
 	authMW := func(c *gin.Context) { c.Set("auth.claims", middleware.Claims{Subject: user}); c.Next() }
 	orgMW := func(c *gin.Context) {
 		c.Set("organization.organization", contracts.OrganizationInfo{ID: wsID1, Status: "active", OwnerID: user})
-		c.Set("organization.role", contracts.RoleOwner)
+		middleware.SetAccess(c, contracts.Access{Role: contracts.RoleOwner, Capabilities: contracts.BuiltInCapabilities(contracts.RoleOwner)})
 		c.Next()
 	}
 	noopMW := func(c *gin.Context) { c.Next() }
@@ -7049,7 +7229,7 @@ func TestIntegration_PreviewInvoice_ScheduledPlanAndAddonCombined_OveragePopulat
 	authMW := func(c *gin.Context) { c.Set("auth.claims", middleware.Claims{Subject: user}); c.Next() }
 	orgMW := func(c *gin.Context) {
 		c.Set("organization.organization", contracts.OrganizationInfo{ID: wsID1, Status: "active", OwnerID: user})
-		c.Set("organization.role", contracts.RoleOwner)
+		middleware.SetAccess(c, contracts.Access{Role: contracts.RoleOwner, Capabilities: contracts.BuiltInCapabilities(contracts.RoleOwner)})
 		c.Next()
 	}
 	noopMW := func(c *gin.Context) { c.Next() }
@@ -7105,7 +7285,7 @@ func TestIntegration_DowngradeSubscription_ManualSelection(t *testing.T) {
 	authMW := func(c *gin.Context) { c.Set("auth.claims", middleware.Claims{Subject: user}); c.Next() }
 	orgMW := func(c *gin.Context) {
 		c.Set("organization.organization", contracts.OrganizationInfo{ID: wsID1, Status: "active", OwnerID: user})
-		c.Set("organization.role", contracts.RoleOwner)
+		middleware.SetAccess(c, contracts.Access{Role: contracts.RoleOwner, Capabilities: contracts.BuiltInCapabilities(contracts.RoleOwner)})
 		c.Next()
 	}
 	noopMW := func(c *gin.Context) { c.Next() }
@@ -7207,7 +7387,7 @@ func TestIntegration_DowngradeSubscription_AutoFill(t *testing.T) {
 	authMW := func(c *gin.Context) { c.Set("auth.claims", middleware.Claims{Subject: user}); c.Next() }
 	orgMW := func(c *gin.Context) {
 		c.Set("organization.organization", contracts.OrganizationInfo{ID: wsID1, Status: "active", OwnerID: user})
-		c.Set("organization.role", contracts.RoleOwner)
+		middleware.SetAccess(c, contracts.Access{Role: contracts.RoleOwner, Capabilities: contracts.BuiltInCapabilities(contracts.RoleOwner)})
 		c.Next()
 	}
 	noopMW := func(c *gin.Context) { c.Next() }
@@ -7270,7 +7450,7 @@ func TestIntegration_DowngradeSubscription_ResumeOnRetry(t *testing.T) {
 	authMW := func(c *gin.Context) { c.Set("auth.claims", middleware.Claims{Subject: user}); c.Next() }
 	orgMW := func(c *gin.Context) {
 		c.Set("organization.organization", contracts.OrganizationInfo{ID: wsID1, Status: "active", OwnerID: user})
-		c.Set("organization.role", contracts.RoleOwner)
+		middleware.SetAccess(c, contracts.Access{Role: contracts.RoleOwner, Capabilities: contracts.BuiltInCapabilities(contracts.RoleOwner)})
 		c.Next()
 	}
 	noopMW := func(c *gin.Context) { c.Next() }
@@ -7322,7 +7502,7 @@ func TestIntegration_DowngradeSubscription_ResumeOnRetry_AfterResolutionUnavaila
 	authMW := func(c *gin.Context) { c.Set("auth.claims", middleware.Claims{Subject: user}); c.Next() }
 	orgMW := func(c *gin.Context) {
 		c.Set("organization.organization", contracts.OrganizationInfo{ID: wsID1, Status: "active", OwnerID: user})
-		c.Set("organization.role", contracts.RoleOwner)
+		middleware.SetAccess(c, contracts.Access{Role: contracts.RoleOwner, Capabilities: contracts.BuiltInCapabilities(contracts.RoleOwner)})
 		c.Next()
 	}
 	noopMW := func(c *gin.Context) { c.Next() }
@@ -7548,7 +7728,7 @@ func TestIntegration_DowngradeSubscription_AddonLimit(t *testing.T) {
 	authMW := func(c *gin.Context) { c.Set("auth.claims", middleware.Claims{Subject: user}); c.Next() }
 	orgMW := func(c *gin.Context) {
 		c.Set("organization.organization", contracts.OrganizationInfo{ID: wsID1, Status: "active", OwnerID: user})
-		c.Set("organization.role", contracts.RoleOwner)
+		middleware.SetAccess(c, contracts.Access{Role: contracts.RoleOwner, Capabilities: contracts.BuiltInCapabilities(contracts.RoleOwner)})
 		c.Next()
 	}
 	noopMW := func(c *gin.Context) { c.Next() }
@@ -7665,7 +7845,7 @@ func TestIntegration_DowngradeSubscription_RealRLS_ActuallyRemovesMember(t *test
 	authMW := func(c *gin.Context) { c.Set("auth.claims", middleware.Claims{Subject: user}); c.Next() }
 	orgMW := func(c *gin.Context) {
 		c.Set("organization.organization", contracts.OrganizationInfo{ID: wsID1, Status: "active", OwnerID: user})
-		c.Set("organization.role", contracts.RoleOwner)
+		middleware.SetAccess(c, contracts.Access{Role: contracts.RoleOwner, Capabilities: contracts.BuiltInCapabilities(contracts.RoleOwner)})
 		c.Next()
 	}
 	noopMW := func(c *gin.Context) { c.Next() }
@@ -7780,7 +7960,7 @@ func TestIntegration_DowngradeSubscription_ConcurrentDoubleSubmit(t *testing.T) 
 	authMW := func(c *gin.Context) { c.Set("auth.claims", middleware.Claims{Subject: user}); c.Next() }
 	orgMW := func(c *gin.Context) {
 		c.Set("organization.organization", contracts.OrganizationInfo{ID: wsID1, Status: "active", OwnerID: user})
-		c.Set("organization.role", contracts.RoleOwner)
+		middleware.SetAccess(c, contracts.Access{Role: contracts.RoleOwner, Capabilities: contracts.BuiltInCapabilities(contracts.RoleOwner)})
 		c.Next()
 	}
 	noopMW := func(c *gin.Context) { c.Next() }
@@ -7974,6 +8154,45 @@ func TestIntegration_ReconcileOverdueSubscriptions_EnqueuesForOverdueOnly(t *tes
 	}
 	if got := countChecks(healthyOrg); got != 0 {
 		t.Errorf("healthy subscription: want 0 billing.subscription.check outbox rows, got %d", got)
+	}
+}
+
+// TestIntegration_ReconcileOverdueSubscriptions_BacksOffScheduleResends: the
+// hourly reconcile re-sends a due schedule's apply once, records it, and does not
+// re-send it on the next tick, which falls inside the backoff.
+func TestIntegration_ReconcileOverdueSubscriptions_BacksOffScheduleResends(t *testing.T) {
+	pool := testPoolBilling(t)
+	orgID := uuid.New().String()
+	setupBillingTest(t, pool, orgID)
+	mod := billing.NewModuleForTest(pool, nil)
+	if err := mod.Worker.HandleOrganizationCreated(t.Context(),
+		encodeOrganizationCreatedEventFor(orgID, "reconcile_backoff_"+orgID[:8])); err != nil {
+		t.Fatalf("provision: %v", err)
+	}
+	subID := getSubscriptionID(pool, orgID)
+	if _, err := pool.Exec(t.Context(), `
+		UPDATE billing.subscriptions
+		SET status = 'active', trial_end = NULL, scheduled_plan = 'solo', scheduled_cycle = 'monthly',
+		    scheduled_requested_at = now() - interval '40 days',
+		    scheduled_effective_at = now() - interval '1 hour', period_end = now() + interval '29 days'
+		WHERE id = $1`, subID); err != nil {
+		t.Fatalf("seed a due schedule: %v", err)
+	}
+	pool.Exec(t.Context(), `DELETE FROM messaging.outbox WHERE payload->>'org_id' = $1`, orgID)
+
+	mod.ReconcileOverdueSubscriptions(t.Context())
+	mod.ReconcileOverdueSubscriptions(t.Context())
+
+	if got := len(queuedPayloads(t, pool, events.RoutingKeySubscriptionApplyScheduled, orgID)); got != 1 {
+		t.Errorf("want one apply-scheduled re-send across two ticks, got %d", got)
+	}
+	var resends int
+	if err := pool.QueryRow(t.Context(),
+		`SELECT schedule_resend_count FROM billing.subscriptions WHERE id = $1`, subID).Scan(&resends); err != nil {
+		t.Fatalf("read count: %v", err)
+	}
+	if resends != 1 {
+		t.Errorf("schedule_resend_count: want 1, got %d", resends)
 	}
 }
 

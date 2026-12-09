@@ -1,0 +1,16 @@
+{
+  "members": { "view": "member", "manage": "admin" },
+  "invitations": { "view": "admin", "manage": "admin", "manageCode": "owner" },
+  "webhooks": { "view": "owner", "manage": "owner" },
+  "auditLog": { "view": "admin" },
+  "billing": { "view": "admin", "manage": "owner" },
+  "settingsGeneral": { "view": "member", "edit": "owner", "uploadLogo": "admin" },
+  "settingsSecurity": { "view": "admin", "edit": "owner" },
+  "settingsDanger": {
+    "view": "owner",
+    "transfer": "owner",
+    "suspend": "owner",
+    "delete": "owner"
+  },
+  "roles": { "manage": "owner" }
+}

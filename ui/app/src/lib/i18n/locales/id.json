@@ -35,6 +35,7 @@
       "trialing": "masa uji coba",
       "cancelled": "dibatalkan",
       "past_due": "jatuh tempo",
+      "grace": "masa tenggang",
       "expired": "kedaluwarsa",
       "pending": "tertunda",
       "paid": "dibayar",
@@ -129,6 +130,29 @@
       "MEMBER_NOT_FOUND": "Anggota tidak ditemukan.",
       "MEMBER_ADD_FAILED": "Gagal menambahkan anggota.",
       "MEMBER_REMOVE_FAILED": "Gagal menghapus anggota.",
+      "OWNER_CANNOT_LEAVE": "Pemilik tidak dapat keluar. Alihkan kepemilikan terlebih dahulu.",
+      "INVALID_CAPABILITIES": "Peran khusus hanya dapat memiliki kemampuan yang ditawarkan, dan mengelola webhook memerlukan melihat webhook.",
+      "ROLE_NAME_RESERVED": "Nama owner, admin, dan member dicadangkan untuk peran bawaan.",
+      "ROLE_NAME_TAKEN": "Peran dengan nama ini sudah ada.",
+      "ROLE_LIMIT_REACHED": "Organisasi ini sudah memiliki jumlah maksimum peran khusus.",
+      "ROLE_NOT_FOUND": "Peran tidak ditemukan.",
+      "ROLE_NOT_APPLICABLE": "Hanya peran dengan kemampuan webhook yang dapat diberikan pada endpoint webhook. Untuk menghapus kemampuan webhook dari sebuah peran, cabut dulu pemberiannya pada endpoint.",
+      "CANNOT_GRANT_OWNER": "Pemilik sudah memiliki semua kemampuan.",
+      "GRANT_EXISTS": "Anggota ini sudah memiliki peran ini di sini.",
+      "GRANT_NOT_FOUND": "Pemberian peran tidak ditemukan.",
+      "ROLES_FETCH_FAILED": "Gagal memuat peran khusus.",
+      "ROLE_SAVE_FAILED": "Gagal menyimpan peran.",
+      "ROLE_DELETE_FAILED": "Gagal menghapus peran.",
+      "GRANT_SAVE_FAILED": "Gagal memberikan peran.",
+      "GRANT_DELETE_FAILED": "Gagal mencabut peran.",
+      "ORGANIZATION_LEAVE_FAILED": "Gagal keluar dari organisasi.",
+      "ORGANIZATION_JOIN_FAILED": "Gagal bergabung ke organisasi.",
+      "TRANSFER_TARGET_NOT_MEMBER": "Pemilik baru harus anggota aktif organisasi ini.",
+      "TRANSFER_TARGET_ALREADY_OWNER": "Anggota tersebut sudah menjadi pemilik.",
+      "OWNERSHIP_CHANGED": "Pemilik organisasi telah berubah. Muat ulang lalu coba lagi.",
+      "OWNERSHIP_TRANSFER_FAILED": "Gagal mengalihkan kepemilikan.",
+      "ORGANIZATION_UNAVAILABLE": "Tidak dapat memuat organisasi ini. Coba lagi.",
+      "MEMBERSHIP_UNAVAILABLE": "Tidak dapat memverifikasi keanggotaan Anda di organisasi ini. Coba lagi.",
       "MEMBER_ROLE_UPDATE_FAILED": "Gagal memperbarui peran anggota.",
       "MEMBER_ALREADY_SUSPENDED": "Anggota ini sudah ditangguhkan.",
       "MEMBER_NOT_SUSPENDED": "Anggota ini tidak ditangguhkan.",
@@ -201,6 +225,8 @@
       "COUPON_REDEEM_FAILED": "Gagal menukarkan kupon.",
       "CANCELLATION_SCHEDULED": "Langganan dijadwalkan untuk dibatalkan — batalkan penjadwalan itu terlebih dahulu.",
       "AMENDMENT_ALREADY_PAID": "Perubahan terjadwal sudah dibayar dan berlaku di akhir periode ini. Ubah setelah itu.",
+      "PAYMENT_PROCESSING": "Pembayaran masih diproses. Coba lagi setelah pembayaran selesai.",
+      "GRACE_PAYMENT_REQUIRED": "Bayar perpanjangan yang tertunggak terlebih dahulu. Perubahan ini tersedia lagi setelah dibayar.",
       "PLAN_NOT_SELF_SERVICE": "Paket ini tidak dapat dipilih di sini. Hubungi kami untuk mengaturnya.",
       "PLAN_CHANGE_IS_DOWNGRADE": "Paket yang lebih rendah melalui alur downgrade.",
       "PERIOD_INVOICE_PENDING": "Bayar faktur yang tertunda sebelum menambah langganan ini.",
@@ -212,7 +238,14 @@
       "PDF_GENERATION_FAILED": "Gagal membuat PDF tagihan.",
       "WEBHOOK_FAILED": "Pemrosesan webhook gagal.",
       "ADDON_ATTACH_FAILED": "Gagal menambahkan add-on.",
-      "ADDON_DETACH_FAILED": "Gagal melepas add-on."
+      "ADDON_DETACH_FAILED": "Gagal melepas add-on.",
+      "ORGANIZATION_MFA_REQUIRED": "Organisasi ini mewajibkan autentikasi dua faktor.",
+      "MFA_ENROLLMENT_REQUIRED": "Masuk dengan autentikasi dua faktor sebelum mewajibkannya untuk organisasi.",
+      "CONSENT_VERSION_OUTDATED": "Ada versi terbaru dokumen ini. Tinjau lalu setujui kembali.",
+      "CONSENT_DOCUMENT_UNKNOWN": "Dokumen ini tidak perlu disetujui.",
+      "CONSENT_RECORD_FAILED": "Persetujuan Anda tidak dapat dicatat. Coba lagi.",
+      "CONSENT_STATUS_FAILED": "Dokumen yang perlu disetujui tidak dapat dimuat. Coba lagi.",
+      "SEARCH_TOO_SHORT": "Ketik minimal 3 karakter untuk mencari."
     },
     "validation": {
       "required": "Kolom {{field}} wajib diisi.",
@@ -359,6 +392,14 @@
         "title": "Langganan berakhir",
         "body": "Langganan Anda telah berakhir dan organisasi Anda telah ditangguhkan. Lanjutkan langganan dari Billing untuk memulihkan akses."
       },
+      "subscription_grace": {
+        "title": "Perpanjangan tertunggak",
+        "body": "Perpanjangan Anda belum dibayar. Akses tetap berjalan sampai {{access_until}}; bayar dari Billing agar organisasi tetap aktif."
+      },
+      "subscription_grace_processing": {
+        "title": "Pembayaran diproses",
+        "body": "Pembayaran Anda masih diproses. Akses tetap berjalan selama pembayaran diproses, paling lambat sampai {{access_until}}."
+      },
       "subscription_resumed": {
         "title": "Langganan diaktifkan kembali",
         "body": "Langganan paket {{plan}} Anda telah diaktifkan kembali."
@@ -419,7 +460,13 @@
         "title": "Mendekati batas penggunaan",
         "body": "Penggunaan {{metric}} berada di {{current}} / {{limit}}."
       }
-    }
+    },
+    "searchPlaceholder": "Cari notifikasi…",
+    "moreLikeThis_one": "+{{count}} lainnya yang serupa",
+    "moreLikeThis_other": "+{{count}} lainnya yang serupa",
+    "showLess": "Tampilkan lebih sedikit",
+    "digestTitle": "Ringkasan email harian",
+    "digestDescription": "Terima tanda terima pembayaran, peringatan penggunaan, dan peringatan kesehatan webhook dalam satu email per hari pukul 08.00 waktu Anda, bukan satu per satu. Yang perlu tindakan tetap dikirim langsung."
   },
   "breadcrumb": {
     "dashboard": "Dasbor",
@@ -487,7 +534,8 @@
       "failed": "Gagal membuat akun",
       "emailAlreadyRegistered": "Akun dengan email ini sudah terdaftar. Silakan masuk sebagai gantinya.",
       "checkEmailTitle": "Periksa email Anda",
-      "checkEmailDesc": "Kami telah mengirimkan tautan konfirmasi ke {{email}}. Klik tautan tersebut untuk mengaktifkan akun Anda, lalu masuk."
+      "checkEmailDesc": "Kami telah mengirimkan tautan konfirmasi ke {{email}}. Klik tautan tersebut untuk mengaktifkan akun Anda, lalu masuk.",
+      "termsWithLinks": "Dengan membuat akun, Anda menyetujui:"
     },
     "forgotPassword": {
       "title": "Atur ulang kata sandi",
@@ -752,7 +800,8 @@
       "importRowError": "baris {{row}}: {{reason}}",
       "importMoreErrors": "+{{count}} lainnya",
       "downloadErrorRows": "Unduh baris bermasalah",
-      "actions": "Aksi"
+      "actions": "Aksi",
+      "noMfaBadge": "Tanpa MFA"
     },
     "invitations": {
       "count": "{{count}} undangan tertunda",
@@ -842,6 +891,7 @@
       "sections": {
         "general": "Umum",
         "members": "Anggota",
+        "roles": "Peran",
         "webhooks": "Webhook",
         "security": "Keamanan",
         "auditLog": "Log audit",
@@ -890,7 +940,15 @@
       "removeIp": "Hapus {{entry}}",
       "slugChangeConfirm": "Simpan dan perbarui slug",
       "slugChangeDescription": "Mengubah slug merusak tautan undangan, URL webhook, atau bookmark yang ada yang merujuk ke slug lama.",
-      "slugChangeTitle": "Mengubah slug merusak tautan yang ada"
+      "slugChangeTitle": "Mengubah slug merusak tautan yang ada",
+      "requireMfaTitle": "Wajibkan autentikasi dua faktor",
+      "requireMfaDescription": "Setiap anggota harus masuk dengan faktor kedua untuk membuka organisasi ini. Anggota yang belum punya tetap menjadi anggota dan diminta menyiapkannya.",
+      "requireMfaLabel": "Wajibkan autentikasi dua faktor untuk semua anggota",
+      "requireMfaNeedsAal2": "Siapkan autentikasi dua faktor di akun Anda sendiri dan masuk dengannya sebelum mengaktifkan ini.",
+      "requireMfaConfirmTitle": "Wajibkan autentikasi dua faktor?",
+      "requireMfaConfirmDescription_one": "{{count}} anggota aktif belum memakai autentikasi dua faktor dan akan diblokir sampai menyiapkannya.",
+      "requireMfaConfirmDescription_other": "{{count}} anggota aktif belum memakai autentikasi dua faktor dan akan diblokir sampai menyiapkannya.",
+      "requireMfaConfirm": "Wajibkan"
     },
     "danger": {
       "title": "Zona berbahaya",
@@ -937,6 +995,84 @@
       "member": "Anggota",
       "memberDesc": "Dapat melihat dan membuat sumber daya"
     },
+    "permissions": {
+      "open": "Peran & izin",
+      "title": "Peran dan izin",
+      "description": "Apa yang bisa dilakukan setiap peran di organisasi ini. Pemilik bisa melakukan semua yang bisa dilakukan admin, dan admin semua yang bisa dilakukan anggota.",
+      "capability": "Kemampuan",
+      "allowed": "Diizinkan",
+      "notAllowed": "Tidak diizinkan",
+      "features": {
+        "members": "Anggota",
+        "invitations": "Undangan",
+        "webhooks": "Webhook",
+        "auditLog": "Log audit",
+        "billing": "Tagihan",
+        "settingsGeneral": "Pengaturan umum",
+        "settingsSecurity": "Pengaturan keamanan",
+        "settingsDanger": "Zona berbahaya",
+        "roles": "Peran khusus"
+      },
+      "actions": {
+        "view": "Lihat",
+        "manage": "Kelola",
+        "edit": "Ubah",
+        "delete": "Hapus",
+        "manageCode": "Kelola kode undangan",
+        "uploadLogo": "Unggah logo",
+        "transfer": "Alihkan kepemilikan",
+        "suspend": "Tangguhkan"
+      },
+      "customRolesNote": "Peran khusus, yang dibuat oleh pemilik, dapat menambahkan kemampuan di atas peran-peran ini."
+    },
+    "customRoles": {
+      "settingsDescription": "Beri anggota kemampuan tambahan di atas peran bawaannya, di seluruh organisasi atau di satu endpoint webhook.",
+      "create": "Buat peran",
+      "limitReached": "Organisasi ini sudah memiliki {{limit}} peran khusus, jumlah maksimumnya.",
+      "emptyTitle": "Belum ada peran khusus",
+      "emptyDescription": "Peran khusus menambahkan kemampuan pada peran bawaan anggota.",
+      "edit": "Ubah",
+      "delete": "Hapus",
+      "grant": "Berikan",
+      "revoke": "Cabut",
+      "noGrants": "Belum diberikan kepada siapa pun.",
+      "wholeOrganization": "Seluruh organisasi",
+      "deleteTitle": "Hapus {{name}}?",
+      "deleteDescription": "Anggota yang memegang peran ini kehilangan kemampuannya dalam beberapa detik.",
+      "deleteGrants_one": "Menghapus {{count}} pemberian peran.",
+      "deleteGrants_other": "Menghapus {{count}} pemberian peran.",
+      "createTitle": "Buat peran",
+      "editTitle": "Ubah peran",
+      "formDescription": "Anggota yang memegang peran ini dapat melakukan hal-hal berikut di atas peran bawaannya.",
+      "name": "Nama",
+      "namePlaceholder": "mis. Integrasi",
+      "nameRequired": "Masukkan nama sepanjang 1 sampai 50 karakter.",
+      "capabilities": "Kemampuan",
+      "manageNeedsView": "Mengelola webhook termasuk melihatnya.",
+      "save": "Simpan",
+      "created": "Peran dibuat",
+      "updated": "Peran diperbarui",
+      "deleted": "Peran dihapus",
+      "granted": "Peran diberikan",
+      "revoked": "Peran dicabut",
+      "revokeTitle": "Cabut {{role}} dari {{member}}?",
+      "revokeDescription": "Cakupan: {{scope}}. Anda dapat memberikan peran ini lagi kapan saja.",
+      "revokeConsequence": "Anggota kehilangan apa yang diberikan peran ini dalam beberapa detik.",
+      "revokeAria": "Cabut {{role}} dari {{member}}, {{scope}}",
+      "saveFailed": "Gagal menyimpan peran.",
+      "grantTitle": "Berikan {{name}}",
+      "grantDescription": "Anggota tetap memegang peran bawaannya dan mendapat kemampuan peran ini.",
+      "member": "Anggota",
+      "memberPlaceholder": "Pilih anggota",
+      "noMembers": "Tidak ada anggota yang dapat diberi peran ini. Pemilik sudah memegang semua kemampuan.",
+      "scope": "Cakupan",
+      "oneEndpoint": "Satu endpoint webhook",
+      "endpointPlaceholder": "Pilih endpoint",
+      "endpointScopeHint": "Hanya kemampuan webhook dari peran ini yang berlaku, dan hanya pada endpoint ini.",
+      "manageWarning": "Dengan Webhook · Kelola, anggota dapat mengarahkan endpoint ini ke URL mana pun dan berlangganan semua event, sehingga mereka dapat membaca setiap event yang dapat dibawa webhook, termasuk undangan anggota. Mereka juga dapat merotasi secret penandatanganannya, mengirim ulang pengirimannya, dan menghapusnya.",
+      "manageWarningOrganization": "Dengan Webhook · Kelola, anggota dapat menambahkan endpoint dan mengubah setiap endpoint yang ada, sehingga mereka dapat membaca setiap event yang dapat dibawa webhook, termasuk undangan anggota. Mereka juga dapat merotasi secret penandatanganan, mengirim ulang pengiriman, dan menghapus endpoint.",
+      "grantFailed": "Gagal memberikan peran."
+    },
     "auditLog": {
       "actorCol": "Aktor",
       "methodCol": "Metode",
@@ -961,6 +1097,7 @@
       "retentionNote": "Peristiwa audit disimpan sesuai jendela retensi paket Anda.",
       "copiedJson": "JSON peristiwa disalin",
       "systemActor": "Sistem",
+      "operatorActor": "Dukungan penyedia",
       "clearFiltersHint": "Tidak ada peristiwa yang cocok — hapus filter",
       "eventDetail": "Detail peristiwa",
       "copyJson": "Salin JSON peristiwa",
@@ -968,7 +1105,8 @@
       "deviceLabel": "Perangkat",
       "noPayload": "Tidak ada data tambahan yang tercatat untuk event ini.",
       "pageDescription": "Catatan setiap tindakan yang dilakukan di organisasi ini.",
-      "viewFullLog": "Lihat Log Lengkap"
+      "viewFullLog": "Lihat Log Lengkap",
+      "searchPlaceholder": "Cari di log…"
     },
     "suspendedBanner": "Organisasi ini telah ditangguhkan. Hubungi dukungan untuk mengaktifkannya kembali.",
     "accessDenied": "Anda tidak lagi memiliki akses ke organisasi ini.",
@@ -1007,7 +1145,8 @@
       "updated": "Endpoint webhook berhasil diperbarui.",
       "deleted": "Endpoint webhook berhasil dihapus.",
       "retried": "Pengiriman ulang berhasil.",
-      "noEndpoints": "Belum ada endpoint webhook. Tambahkan untuk menerima notifikasi event.",
+      "noEndpoints": "Belum ada endpoint webhook.",
+      "noEndpointsHint": "Tambahkan untuk menerima notifikasi event.",
       "noDeliveries": "Belum ada pengiriman.",
       "secretWarning": "Salin secret ini sekarang — tidak akan ditampilkan lagi.",
       "toggleDeliveries": "Tampilkan riwayat pengiriman",
@@ -1077,8 +1216,14 @@
     "activationUnpaidBanner": "Faktur pertama organisasi ini belum dibayar, jadi perubahan dijeda sampai pemilik membayarnya.",
     "suspendedOwnerBillingBanner": "Faktur belum dibayar — bayar untuk mengaktifkan kembali secara instan.",
     "suspendedOwnerExpiredBanner": "Langganan berakhir — lanjutkan untuk mengaktifkan kembali.",
+    "suspendedOwnerPaymentProcessingBanner": "Langganan berakhir — pembayaran Anda sedang diproses, dan akses kembali segera setelah diterima.",
     "suspendedOwnerSelfBanner": "Anda menjeda organisasi ini — aktifkan kembali untuk memulihkan akses.",
-    "suspendedOwnerSupportBanner": "Ditangguhkan oleh tim dukungan: {{reason}}. Hubungi dukungan untuk mencabutnya."
+    "suspendedOwnerSupportBanner": "Ditangguhkan oleh tim dukungan: {{reason}}. Hubungi dukungan untuk mencabutnya.",
+    "mfaGate": {
+      "title": "Organisasi ini mewajibkan autentikasi dua faktor",
+      "description": "Siapkan autentikasi dua faktor di akun Anda untuk melanjutkan. Anda juga bisa keluar dari organisasi.",
+      "setUp": "Siapkan autentikasi dua faktor"
+    }
   },
   "settings": {
     "title": "Pengaturan",
@@ -1274,7 +1419,10 @@
       "successNewInvoiceIssued": "Faktur Anda yang belum dibayar sebelumnya telah dibatalkan. Faktur baru sebesar {{amount}} telah diterbitkan untuk perubahan ini — bayar di Billing agar organisasi Anda tetap dalam status baik.",
       "scheduledSuccessTitle": "Penurunan paket dijadwalkan",
       "scheduledSuccessDescription": "Paket Anda akan berubah menjadi {{plan}} saat perpanjangan pada {{date}}.",
-      "scheduledBadge": "Dijadwalkan: {{plan}} saat perpanjangan pada {{date}}"
+      "scheduledBadge": "Dijadwalkan: {{plan}} saat perpanjangan pada {{date}}",
+      "graceReviewNote": "Ini berlaku setelah perpanjangan yang tertunggak dibayar — tagihan perpanjangan diterbitkan ulang dengan harga lebih rendah sekarang, dan Anda bisa membatalkannya sampai saat itu.",
+      "graceSuccessDescription": "Paket Anda akan berubah ke {{plan}} setelah perpanjangan yang tertunggak dibayar.",
+      "scheduledGraceBadge": "Dijadwalkan: {{plan}} setelah perpanjangan dibayar"
     },
     "cancel": {
       "reasonTitle": "Mengapa Anda membatalkan?",
@@ -1305,7 +1453,19 @@
       "exportOrganizationData": "Ekspor data organisasi (Log audit)",
       "confirmCancel": "Konfirmasi pembatalan",
       "scheduledSuccessTitle": "Pembatalan dijadwalkan",
-      "scheduledSuccessDescription": "Langganan Anda tetap aktif hingga {{date}} dan tidak akan diperpanjang. Anda dapat membatalkan penjadwalan ini kapan saja sebelum itu."
+      "scheduledSuccessDescription": "Langganan Anda tetap aktif hingga {{date}} dan tidak akan diperpanjang. Anda dapat membatalkan penjadwalan ini kapan saja sebelum itu.",
+      "offers": {
+        "downgrade": "Pindah ke {{plan}}: {{price}}, bukan {{instead}} (hemat {{saving}}).",
+        "downgradeAction": "Turunkan paket saja",
+        "yearly": "Bayar tahunan: {{price}}, bukan {{instead}} (hemat {{saving}}).",
+        "yearlyAction": "Pindah ke tahunan",
+        "contact": "Beri tahu kami kebutuhan Anda"
+      },
+      "accessEndsNow": "Sekarang",
+      "graceReviewNow": "Periode berbayar sudah berakhir, jadi pembatalan mengakhiri akses sekarang.",
+      "graceSuccessDescription": "Periode berbayar sudah berakhir, jadi akses berakhir sekarang dan langganan tidak diperpanjang.",
+      "graceSuccessTitle": "Langganan dibatalkan",
+      "graceReviewAfter": "Setelah dibatalkan, Anda kehilangan akses ke fitur berbayar organisasi ini. Sebelum pergi, Anda mungkin ingin mengekspor data Anda."
     },
     "upgrade": {
       "changesTitle": "Apa yang berubah",
@@ -1352,7 +1512,8 @@
       "discountLabel": "Diskon",
       "totalLabel": "Total",
       "voidsPendingInvoiceTitle": "Anda memiliki faktur yang belum dibayar.",
-      "voidsPendingInvoiceExplainer": "Mengonfirmasi perubahan ini akan membatalkan faktur tersebut dan menerbitkan faktur baru sejumlah di atas, jatuh tempo segera."
+      "voidsPendingInvoiceExplainer": "Mengonfirmasi perubahan ini akan membatalkan faktur tersebut dan menerbitkan faktur baru sejumlah di atas, jatuh tempo segera.",
+      "graceLocked": "Perpanjangan Anda tertunggak. Bayar terlebih dahulu untuk pindah ke paket lebih tinggi atau siklus lain; paket lebih rendah tetap bisa dipilih sekarang."
     },
     "invoices": {
       "title": "Tagihan",
@@ -1381,7 +1542,9 @@
       "previewPdf": "Pratinjau PDF",
       "previewFailed": "Gagal memuat pratinjau PDF",
       "numberCol": "Nomor",
-      "awaitingPayment": "Menunggu pembayaran ↻"
+      "awaitingPayment": "Menunggu pembayaran ↻",
+      "paymentProcessing": "Pembayaran diproses",
+      "waitingForPayment": "Menunggu pembayaran yang sedang diproses"
     },
     "usage": {
       "title": "Penggunaan",
@@ -1412,6 +1575,7 @@
       "summaryResume": "{{name}} melanjutkan paket · {{timeAgo}}",
       "summaryExpire": "{{name}} membiarkan paket kedaluwarsa · {{timeAgo}}",
       "summaryExtend": "{{name}} memperpanjang paket · {{timeAgo}}",
+      "summaryGrace": "Masa tenggang dimulai · {{timeAgo}}",
       "summaryCycleChange": "{{name}} mengganti siklus tagihan: {{fromCycle}} → {{toCycle}} · {{timeAgo}}",
       "summaryAddonChange": "{{name}} mengubah {{addonName}}: {{fromQuantity}} → {{toQuantity}} · {{timeAgo}}",
       "viewFull": "Lihat riwayat lengkap",
@@ -1423,6 +1587,7 @@
       "logResume": "Melanjutkan paket",
       "logExpire": "Paket kedaluwarsa",
       "logExtend": "Memperpanjang paket",
+      "logGrace": "Masa tenggang dimulai",
       "logAddonChange": "{{addonName}}: {{fromQuantity}} → {{toQuantity}}",
       "loadMore": "Muat acara lainnya",
       "phase": {
@@ -1490,7 +1655,10 @@
       "manage": "Kelola add-on",
       "scheduledQuantityBadge": "→ {{quantity}} saat perpanjangan pada {{date}}",
       "scheduledRemovalBadge": "Dijadwalkan untuk dihapus saat perpanjangan pada {{date}}",
-      "pendingQuantityBadge": "→ {{quantity}} menunggu pembayaran"
+      "pendingQuantityBadge": "→ {{quantity}} menunggu pembayaran",
+      "graceLocked": "Perpanjangan Anda tertunggak. Add-on bisa ditambahkan atau dinaikkan lagi setelah dibayar.",
+      "scheduledQuantityGraceBadge": "→ {{quantity}} setelah perpanjangan dibayar",
+      "scheduledRemovalGraceBadge": "Dihapus setelah perpanjangan dibayar"
     },
     "coupons": {
       "title": "Kode diskon",
@@ -1524,10 +1692,14 @@
       "expired": "Akses dijeda. Bayar faktur terbuka untuk mengaktifkan kembali secara instan.",
       "expiredResume": "Akses dijeda. Lanjutkan langganan untuk mendapatkan tautan pembayaran.",
       "pastDue": "Pembayaran jatuh tempo — layanan tetap berjalan.",
+      "grace": "Perpanjangan belum dibayar — akses tetap berjalan sampai {{date}}.",
+      "graceProcessing": "Pembayaran diproses — akses tetap berjalan selama pembayaran diproses.",
       "overdue": "Pembayaran terlambat {{days}} hari.",
       "finalNotice": "Pemberitahuan terakhir — akan segera berakhir, akses akan dijeda.",
       "trialEndingSoon": "Uji coba berakhir dalam {{days}} hari.",
-      "payAction": "Bayar →"
+      "payAction": "Bayar →",
+      "expiredProcessing": "Pembayaran diproses — akses kembali segera setelah diterima.",
+      "pastDueProcessing": "Pembayaran diproses — layanan tetap berjalan selama pembayaran diproses."
     },
     "pay": {
       "title": "Bayar faktur",
@@ -1639,7 +1811,8 @@
       "empty": "Belum ada aktivitas.",
       "fromDate": "Dari",
       "toDate": "Sampai",
-      "exportCsv": "Ekspor CSV"
+      "exportCsv": "Ekspor CSV",
+      "searchPlaceholder": "Cari aktivitas Anda…"
     },
     "preferencesSaved": "Preferensi disimpan",
     "timezone": "Zona waktu",
@@ -1655,5 +1828,16 @@
       "comingSoon": "Segera hadir",
       "comingSoonDescription": "Token API untuk akses terprogram belum tersedia."
     }
+  },
+  "legal": {
+    "documents": {
+      "terms": "Ketentuan Layanan",
+      "privacy": "Kebijakan Privasi"
+    },
+    "agree": "Saya telah membaca dan menyetujui:",
+    "gateTitle": "Setujui ketentuan untuk melanjutkan",
+    "gateDescription": "Baca dan setujui dokumen di bawah untuk tetap memakai aplikasi. Dokumen ini mungkin berubah sejak terakhir Anda setujui.",
+    "accept": "Setujui dan lanjutkan",
+    "acceptFailed": "Persetujuan Anda tidak dapat dicatat. Coba lagi."
   }
 }

@@ -85,7 +85,7 @@ export function WatchlistPage() {
 
             <WatchlistSection
               title="Past due"
-              subtitle="Subscriptions that missed their renewal payment"
+              subtitle="Subscriptions that missed their renewal payment, past due or in grace"
               icon={<IconAlertCircle className="size-4" />}
               items={data?.past_due ?? []}
               sectionType="past_due"

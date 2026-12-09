@@ -35,6 +35,7 @@
       "trialing": "trialing",
       "cancelled": "cancelled",
       "past_due": "past due",
+      "grace": "grace period",
       "expired": "expired",
       "pending": "pending",
       "paid": "paid",
@@ -129,6 +130,29 @@
       "MEMBER_NOT_FOUND": "Member not found.",
       "MEMBER_ADD_FAILED": "Failed to add member.",
       "MEMBER_REMOVE_FAILED": "Failed to remove member.",
+      "OWNER_CANNOT_LEAVE": "The owner cannot leave. Transfer ownership first.",
+      "INVALID_CAPABILITIES": "A custom role can hold only the capabilities offered, and webhook management needs webhook viewing.",
+      "ROLE_NAME_RESERVED": "The names owner, admin and member are reserved for the built-in roles.",
+      "ROLE_NAME_TAKEN": "A role with this name already exists.",
+      "ROLE_LIMIT_REACHED": "This organization already has the maximum number of custom roles.",
+      "ROLE_NOT_FOUND": "Role not found.",
+      "ROLE_NOT_APPLICABLE": "Only a role with a webhook capability can be granted on a webhook endpoint. To take the webhook capabilities away from a role, first revoke its grants on endpoints.",
+      "CANNOT_GRANT_OWNER": "The owner already holds every capability.",
+      "GRANT_EXISTS": "This member already holds this role here.",
+      "GRANT_NOT_FOUND": "Grant not found.",
+      "ROLES_FETCH_FAILED": "Failed to load custom roles.",
+      "ROLE_SAVE_FAILED": "Failed to save the role.",
+      "ROLE_DELETE_FAILED": "Failed to delete the role.",
+      "GRANT_SAVE_FAILED": "Failed to grant the role.",
+      "GRANT_DELETE_FAILED": "Failed to revoke the role.",
+      "ORGANIZATION_LEAVE_FAILED": "Failed to leave the organization.",
+      "ORGANIZATION_JOIN_FAILED": "Failed to join the organization.",
+      "TRANSFER_TARGET_NOT_MEMBER": "The new owner must be an active member of this organization.",
+      "TRANSFER_TARGET_ALREADY_OWNER": "That member is already the owner.",
+      "OWNERSHIP_CHANGED": "The organization's owner changed. Reload and try again.",
+      "OWNERSHIP_TRANSFER_FAILED": "Failed to transfer ownership.",
+      "ORGANIZATION_UNAVAILABLE": "Couldn't load this organization. Try again.",
+      "MEMBERSHIP_UNAVAILABLE": "Couldn't verify your membership of this organization. Try again.",
       "MEMBER_ROLE_UPDATE_FAILED": "Failed to update member role.",
       "MEMBER_ALREADY_SUSPENDED": "This member is already suspended.",
       "MEMBER_NOT_SUSPENDED": "This member is not suspended.",
@@ -201,6 +225,8 @@
       "COUPON_REDEEM_FAILED": "Failed to redeem the coupon.",
       "CANCELLATION_SCHEDULED": "Subscription is scheduled to cancel — undo that first.",
       "AMENDMENT_ALREADY_PAID": "A scheduled change is already paid for and takes effect at the end of this period. Change it after that.",
+      "PAYMENT_PROCESSING": "A payment is still processing. Try again once it settles.",
+      "GRACE_PAYMENT_REQUIRED": "Pay the overdue renewal first. This change is available again once it is paid.",
       "PLAN_NOT_SELF_SERVICE": "This plan isn't available to pick here. Contact us to arrange it.",
       "PLAN_CHANGE_IS_DOWNGRADE": "A lower plan goes through the downgrade flow.",
       "PERIOD_INVOICE_PENDING": "Pay the pending invoice before adding to this subscription.",
@@ -212,7 +238,14 @@
       "PDF_GENERATION_FAILED": "Failed to generate the invoice PDF.",
       "WEBHOOK_FAILED": "Webhook processing failed.",
       "ADDON_ATTACH_FAILED": "Failed to attach add-on.",
-      "ADDON_DETACH_FAILED": "Failed to detach add-on."
+      "ADDON_DETACH_FAILED": "Failed to detach add-on.",
+      "ORGANIZATION_MFA_REQUIRED": "This organization requires two-factor authentication.",
+      "MFA_ENROLLMENT_REQUIRED": "Sign in with two-factor authentication before requiring it for the organization.",
+      "CONSENT_VERSION_OUTDATED": "A newer version of this document is in force. Review it and accept again.",
+      "CONSENT_DOCUMENT_UNKNOWN": "This document does not need to be accepted.",
+      "CONSENT_RECORD_FAILED": "Could not record your acceptance. Try again.",
+      "CONSENT_STATUS_FAILED": "Could not load the documents to accept. Try again.",
+      "SEARCH_TOO_SHORT": "Type at least 3 characters to search."
     },
     "validation": {
       "required": "The {{field}} field is required.",
@@ -359,6 +392,14 @@
         "title": "Subscription expired",
         "body": "Your subscription has expired and your organization has been suspended. Resume it from Billing to restore access."
       },
+      "subscription_grace": {
+        "title": "Renewal overdue",
+        "body": "Your renewal is unpaid. Access continues until {{access_until}}; pay it from Billing to keep your organization active."
+      },
+      "subscription_grace_processing": {
+        "title": "Payment processing",
+        "body": "Your payment is still being processed. Access continues while it settles, until {{access_until}} at the latest."
+      },
       "subscription_resumed": {
         "title": "Subscription reactivated",
         "body": "Your {{plan}} plan subscription has been reactivated."
@@ -419,7 +460,13 @@
         "title": "Approaching usage limit",
         "body": "{{metric}} usage is at {{current}} / {{limit}}."
       }
-    }
+    },
+    "searchPlaceholder": "Search notifications…",
+    "moreLikeThis_one": "+{{count}} more like this",
+    "moreLikeThis_other": "+{{count}} more like this",
+    "showLess": "Show less",
+    "digestTitle": "Daily email digest",
+    "digestDescription": "Get payment receipts, usage warnings and webhook health warnings in one email a day, at 08:00 your time, instead of one by one. Anything that needs action still arrives at once."
   },
   "breadcrumb": {
     "dashboard": "Dashboard",
@@ -487,7 +534,8 @@
       "failed": "Could not create account",
       "emailAlreadyRegistered": "An account with this email already exists. Try signing in instead.",
       "checkEmailTitle": "Check your email",
-      "checkEmailDesc": "We sent a confirmation link to {{email}}. Click it to activate your account, then sign in."
+      "checkEmailDesc": "We sent a confirmation link to {{email}}. Click it to activate your account, then sign in.",
+      "termsWithLinks": "By creating an account you agree to:"
     },
     "forgotPassword": {
       "title": "Reset your password",
@@ -752,7 +800,8 @@
       "importRowError": "row {{row}}: {{reason}}",
       "importMoreErrors": "+{{count}} more",
       "downloadErrorRows": "Download error rows",
-      "actions": "Actions"
+      "actions": "Actions",
+      "noMfaBadge": "No MFA"
     },
     "invitations": {
       "count": "{{count}} pending invitation",
@@ -842,6 +891,7 @@
       "sections": {
         "general": "General",
         "members": "Members",
+        "roles": "Roles",
         "webhooks": "Webhooks",
         "security": "Security",
         "auditLog": "Audit log",
@@ -890,7 +940,15 @@
       "removeIp": "Remove {{entry}}",
       "slugChangeConfirm": "Save and update slug",
       "slugChangeDescription": "Changing the slug breaks any existing invite links, webhook URLs, or bookmarks that reference the old one.",
-      "slugChangeTitle": "Changing the slug breaks existing links"
+      "slugChangeTitle": "Changing the slug breaks existing links",
+      "requireMfaTitle": "Require two-factor authentication",
+      "requireMfaDescription": "Every member must sign in with a second factor to open this organization. Members without one keep their membership and are asked to set it up.",
+      "requireMfaLabel": "Require two-factor authentication for all members",
+      "requireMfaNeedsAal2": "Set up two-factor authentication on your own account and sign in with it before turning this on.",
+      "requireMfaConfirmTitle": "Require two-factor authentication?",
+      "requireMfaConfirmDescription_one": "{{count}} active member has no two-factor authentication yet and will be blocked until they set it up.",
+      "requireMfaConfirmDescription_other": "{{count}} active members have no two-factor authentication yet and will be blocked until they set it up.",
+      "requireMfaConfirm": "Require it"
     },
     "danger": {
       "title": "Danger zone",
@@ -937,6 +995,84 @@
       "member": "Member",
       "memberDesc": "Can view and create resources"
     },
+    "permissions": {
+      "open": "Roles & permissions",
+      "title": "Roles and permissions",
+      "description": "What each role can do in this organization. An owner can do everything an admin can, and an admin everything a member can.",
+      "capability": "Capability",
+      "allowed": "Allowed",
+      "notAllowed": "Not allowed",
+      "features": {
+        "members": "Members",
+        "invitations": "Invitations",
+        "webhooks": "Webhooks",
+        "auditLog": "Audit log",
+        "billing": "Billing",
+        "settingsGeneral": "General settings",
+        "settingsSecurity": "Security settings",
+        "settingsDanger": "Danger zone",
+        "roles": "Custom roles"
+      },
+      "actions": {
+        "view": "View",
+        "manage": "Manage",
+        "edit": "Edit",
+        "delete": "Delete",
+        "manageCode": "Manage invite code",
+        "uploadLogo": "Upload logo",
+        "transfer": "Transfer ownership",
+        "suspend": "Suspend"
+      },
+      "customRolesNote": "Custom roles, which the owner creates, can add capabilities on top of these."
+    },
+    "customRoles": {
+      "settingsDescription": "Give members extra capabilities on top of their built-in role, on the whole organization or on one webhook endpoint.",
+      "create": "Create role",
+      "limitReached": "This organization has {{limit}} custom roles, the most it can have.",
+      "emptyTitle": "No custom roles yet",
+      "emptyDescription": "A custom role adds capabilities to a member's built-in role.",
+      "edit": "Edit",
+      "delete": "Delete",
+      "grant": "Grant",
+      "revoke": "Revoke",
+      "noGrants": "Not granted to anyone yet.",
+      "wholeOrganization": "Whole organization",
+      "deleteTitle": "Delete {{name}}?",
+      "deleteDescription": "Members who hold this role lose its capabilities within seconds.",
+      "deleteGrants_one": "Removes {{count}} grant.",
+      "deleteGrants_other": "Removes {{count}} grants.",
+      "createTitle": "Create role",
+      "editTitle": "Edit role",
+      "formDescription": "Members who hold this role can do these things on top of their built-in role.",
+      "name": "Name",
+      "namePlaceholder": "e.g. Integrations",
+      "nameRequired": "Enter a name of 1 to 50 characters.",
+      "capabilities": "Capabilities",
+      "manageNeedsView": "Managing webhooks includes viewing them.",
+      "save": "Save",
+      "created": "Role created",
+      "updated": "Role updated",
+      "deleted": "Role deleted",
+      "granted": "Role granted",
+      "revoked": "Role revoked",
+      "revokeTitle": "Revoke {{role}} from {{member}}?",
+      "revokeDescription": "Scope: {{scope}}. You can grant the role again at any time.",
+      "revokeConsequence": "The member loses what this role gives them within seconds.",
+      "revokeAria": "Revoke {{role}} from {{member}}, {{scope}}",
+      "saveFailed": "Could not save the role.",
+      "grantTitle": "Grant {{name}}",
+      "grantDescription": "The member keeps their built-in role and gains this role's capabilities.",
+      "member": "Member",
+      "memberPlaceholder": "Select a member",
+      "noMembers": "There is no member to grant this role to. The owner already holds every capability.",
+      "scope": "Scope",
+      "oneEndpoint": "One webhook endpoint",
+      "endpointPlaceholder": "Select an endpoint",
+      "endpointScopeHint": "Only the role's webhook capabilities apply, on this endpoint alone.",
+      "manageWarning": "With Webhooks · Manage the member can point this endpoint at any URL and subscribe it to every event, so they can read every event a webhook can carry, member invitations included. They can also rotate its signing secret, resend its deliveries and delete it.",
+      "manageWarningOrganization": "With Webhooks · Manage the member can add endpoints and change every existing one, so they can read every event a webhook can carry, member invitations included. They can also rotate signing secrets, resend deliveries and delete endpoints.",
+      "grantFailed": "Could not grant the role."
+    },
     "auditLog": {
       "actorCol": "Actor",
       "methodCol": "Method",
@@ -961,6 +1097,7 @@
       "retentionNote": "Audit events are retained according to your plan's retention window.",
       "copiedJson": "Event JSON copied",
       "systemActor": "System",
+      "operatorActor": "Provider support",
       "clearFiltersHint": "No events match — clear filters",
       "eventDetail": "Event detail",
       "copyJson": "Copy event JSON",
@@ -968,7 +1105,8 @@
       "deviceLabel": "Device",
       "noPayload": "No additional data recorded for this event.",
       "pageDescription": "A record of every action taken in this organization.",
-      "viewFullLog": "View Full Log"
+      "viewFullLog": "View Full Log",
+      "searchPlaceholder": "Search the log…"
     },
     "suspendedBanner": "This organization has been suspended. Contact support to reactivate it.",
     "accessDenied": "You no longer have access to this organization.",
@@ -1007,7 +1145,8 @@
       "updated": "Webhook endpoint updated.",
       "deleted": "Webhook endpoint deleted.",
       "retried": "Delivery retried.",
-      "noEndpoints": "No webhook endpoints yet. Add one to receive event notifications.",
+      "noEndpoints": "No webhook endpoints yet.",
+      "noEndpointsHint": "Add one to receive event notifications.",
       "noDeliveries": "No deliveries yet.",
       "secretWarning": "Copy this secret now — it will not be shown again.",
       "toggleDeliveries": "Toggle delivery history",
@@ -1077,8 +1216,14 @@
     "activationUnpaidBanner": "This organization's first invoice is unpaid, so changes are paused until the owner pays it.",
     "suspendedOwnerBillingBanner": "Unpaid invoice — pay to reactivate instantly.",
     "suspendedOwnerExpiredBanner": "Subscription ended — resume it to reactivate.",
+    "suspendedOwnerPaymentProcessingBanner": "Subscription ended — your payment is on its way, and access returns as soon as it arrives.",
     "suspendedOwnerSelfBanner": "You paused this organization — unsuspend it to restore access.",
-    "suspendedOwnerSupportBanner": "Suspended by support: {{reason}}. Contact support to lift it."
+    "suspendedOwnerSupportBanner": "Suspended by support: {{reason}}. Contact support to lift it.",
+    "mfaGate": {
+      "title": "This organization requires two-factor authentication",
+      "description": "Set up two-factor authentication on your account to continue. You can also leave the organization.",
+      "setUp": "Set up two-factor authentication"
+    }
   },
   "settings": {
     "title": "Settings",
@@ -1274,7 +1419,10 @@
       "successNewInvoiceIssued": "Your previous unpaid invoice was voided. A new invoice for {{amount}} has been issued for this change — pay it in Billing to keep your organization in good standing.",
       "scheduledSuccessTitle": "Downgrade scheduled",
       "scheduledSuccessDescription": "Your plan will change to {{plan}} at renewal on {{date}}.",
-      "scheduledBadge": "Scheduled: {{plan}} at renewal on {{date}}"
+      "scheduledBadge": "Scheduled: {{plan}} at renewal on {{date}}",
+      "graceReviewNote": "This takes effect once the overdue renewal is paid — the renewal is reissued at the lower price now, and you can undo it until then.",
+      "graceSuccessDescription": "Your plan will change to {{plan}} once the overdue renewal is paid.",
+      "scheduledGraceBadge": "Scheduled: {{plan}} once the renewal is paid"
     },
     "cancel": {
       "reasonTitle": "Why are you cancelling?",
@@ -1305,7 +1453,19 @@
       "exportOrganizationData": "Export organization data (Audit log)",
       "confirmCancel": "Confirm cancellation",
       "scheduledSuccessTitle": "Cancellation scheduled",
-      "scheduledSuccessDescription": "Your subscription remains active until {{date}} and will not renew. You can undo this anytime before then."
+      "scheduledSuccessDescription": "Your subscription remains active until {{date}} and will not renew. You can undo this anytime before then.",
+      "offers": {
+        "downgrade": "Switch to {{plan}}: {{price}} instead of {{instead}} (save {{saving}}).",
+        "downgradeAction": "Downgrade instead",
+        "yearly": "Pay yearly: {{price}} instead of {{instead}} (save {{saving}}).",
+        "yearlyAction": "Switch to yearly",
+        "contact": "Tell us what you need"
+      },
+      "accessEndsNow": "Now",
+      "graceReviewNow": "The paid period has already ended, so cancelling ends access now.",
+      "graceSuccessDescription": "The paid period had already ended, so access ends now and the subscription will not renew.",
+      "graceSuccessTitle": "Subscription cancelled",
+      "graceReviewAfter": "Once you cancel, you lose access to this organization's paid features. Before you go, you may want to export your data."
     },
     "upgrade": {
       "changesTitle": "What changes",
@@ -1352,7 +1512,8 @@
       "discountLabel": "Discount",
       "totalLabel": "Total",
       "voidsPendingInvoiceTitle": "You have an unpaid invoice.",
-      "voidsPendingInvoiceExplainer": "Confirming this change voids it and issues a new invoice for the amount above, due immediately."
+      "voidsPendingInvoiceExplainer": "Confirming this change voids it and issues a new invoice for the amount above, due immediately.",
+      "graceLocked": "Your renewal is overdue. Pay it first to move to a higher plan or another billing cycle; a lower plan still works now."
     },
     "invoices": {
       "title": "Invoices",
@@ -1381,7 +1542,9 @@
       "previewPdf": "Preview PDF",
       "previewFailed": "Failed to preview PDF",
       "numberCol": "Number",
-      "awaitingPayment": "Awaiting payment ↻"
+      "awaitingPayment": "Awaiting payment ↻",
+      "paymentProcessing": "Payment processing",
+      "waitingForPayment": "Waiting for the payment in progress"
     },
     "usage": {
       "title": "Usage",
@@ -1412,6 +1575,7 @@
       "summaryResume": "{{name}} resumed the plan · {{timeAgo}}",
       "summaryExpire": "{{name}} let the plan expire · {{timeAgo}}",
       "summaryExtend": "{{name}} extended the plan · {{timeAgo}}",
+      "summaryGrace": "Grace period started · {{timeAgo}}",
       "summaryCycleChange": "{{name}} switched billing cycle: {{fromCycle}} → {{toCycle}} · {{timeAgo}}",
       "summaryAddonChange": "{{name}} changed {{addonName}}: {{fromQuantity}} → {{toQuantity}} · {{timeAgo}}",
       "viewFull": "View full history",
@@ -1423,6 +1587,7 @@
       "logResume": "Resumed the plan",
       "logExpire": "Plan expired",
       "logExtend": "Extended the plan",
+      "logGrace": "Grace period started",
       "logAddonChange": "{{addonName}}: {{fromQuantity}} → {{toQuantity}}",
       "loadMore": "Load more events",
       "phase": {
@@ -1490,7 +1655,10 @@
       "manage": "Manage add-ons",
       "scheduledQuantityBadge": "→ {{quantity}} at renewal on {{date}}",
       "scheduledRemovalBadge": "Scheduled for removal at renewal on {{date}}",
-      "pendingQuantityBadge": "→ {{quantity}} pending payment"
+      "pendingQuantityBadge": "→ {{quantity}} pending payment",
+      "graceLocked": "Your renewal is overdue. Add-ons can be added or increased again once it is paid.",
+      "scheduledQuantityGraceBadge": "→ {{quantity}} once the renewal is paid",
+      "scheduledRemovalGraceBadge": "Removed once the renewal is paid"
     },
     "coupons": {
       "title": "Discount code",
@@ -1524,10 +1692,14 @@
       "expired": "Access paused. Pay the open invoice to reactivate instantly.",
       "expiredResume": "Access paused. Resume the subscription to get a payment link.",
       "pastDue": "Payment due — service continues.",
+      "grace": "Renewal unpaid — access continues until {{date}}.",
+      "graceProcessing": "Payment processing — access continues while it settles.",
       "overdue": "Payment {{days}} days overdue.",
       "finalNotice": "Final notice — expires soon, access will pause.",
       "trialEndingSoon": "Trial ends in {{days}} days.",
-      "payAction": "Pay →"
+      "payAction": "Pay →",
+      "expiredProcessing": "Payment processing — access returns as soon as it arrives.",
+      "pastDueProcessing": "Payment processing — service continues while it settles."
     },
     "pay": {
       "title": "Pay invoice",
@@ -1639,7 +1811,8 @@
       "empty": "No activity yet.",
       "fromDate": "From",
       "toDate": "To",
-      "exportCsv": "Export CSV"
+      "exportCsv": "Export CSV",
+      "searchPlaceholder": "Search your activity…"
     },
     "preferencesSaved": "Preferences saved",
     "timezone": "Timezone",
@@ -1655,5 +1828,16 @@
       "comingSoon": "Coming soon",
       "comingSoonDescription": "API tokens for programmatic access aren't available yet."
     }
+  },
+  "legal": {
+    "documents": {
+      "terms": "Terms of Service",
+      "privacy": "Privacy Policy"
+    },
+    "agree": "I have read and agree to:",
+    "gateTitle": "Accept the terms to continue",
+    "gateDescription": "Read and accept the documents below to keep using the app. They may have changed since you last accepted them.",
+    "accept": "Accept and continue",
+    "acceptFailed": "Could not record your acceptance. Try again."
   }
 }

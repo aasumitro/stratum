@@ -1,0 +1,16 @@
+<!-- subject: {{if .PaymentProcessing}}Pembayaran Anda masih diproses{{else}}Perpanjangan Anda belum dibayar{{end}} -->
+{{if .PaymentProcessing}}
+<h2>Pembayaran Diproses</h2>
+<p>Halo,</p>
+<p>Periode langganan <strong>{{.PlanName}}</strong> untuk <strong>{{.OrganizationName}}</strong> telah berakhir, dan pembayaran yang Anda lakukan masih diproses.</p>
+<p>Akses tetap berjalan selama pembayaran diproses. Jika belum diterima sampai <strong>{{.DueDate}}</strong>, organisasi ditangguhkan.</p>
+<p><a href="{{.ActionURL}}" style="display: inline-block; padding: 12px 24px; background: #161b1d; color: #fff; text-decoration: none; border-radius: 6px;">Lihat Billing</a></p>
+<p style="color: #6b7280; font-size: 14px;">Tidak ada yang perlu dibayar lagi selama pembayaran ini diproses.</p>
+{{else}}
+<h2>Perpanjangan Belum Dibayar</h2>
+<p>Halo,</p>
+<p>Perpanjangan langganan <strong>{{.PlanName}}</strong> untuk <strong>{{.OrganizationName}}</strong> belum dibayar, dan periodenya telah berakhir.</p>
+<p>Akses tetap berjalan sampai <strong>{{.DueDate}}</strong>. Bayar perpanjangan sebelum tanggal itu agar organisasi tetap aktif; peningkatan paket dan add-on baru menunggu sampai tagihan dibayar.</p>
+<p><a href="{{.ActionURL}}" style="display: inline-block; padding: 12px 24px; background: #161b1d; color: #fff; text-decoration: none; border-radius: 6px;">Bayar Perpanjangan</a></p>
+<p style="color: #6b7280; font-size: 14px;">Jika Anda sudah membayar, abaikan email ini.</p>
+{{end}}

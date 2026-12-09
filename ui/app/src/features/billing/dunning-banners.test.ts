@@ -132,6 +132,124 @@ describe("computeDunningBanners", () => {
     ).toEqual([])
   })
 
+  it("tells a subscription in grace until when access lasts, critical on the last day", () => {
+    const now = Date.now()
+    const inDays = (d: number) => new Date(now + d * 86400000).toISOString()
+    const banners = (graceUntil: string) =>
+      computeDunningBanners(
+        subscription({ status: "grace", grace_until: graceUntil }),
+        openRenewal,
+        t
+      ).map((b) => [b.id, b.severity, b.message])
+    expect(banners(inDays(5))).toEqual([
+      ["dunning-grace", "warning", "billing.dunning.grace"],
+    ])
+    expect(banners(inDays(0.5))).toEqual([
+      ["dunning-grace", "critical", "billing.dunning.grace"],
+    ])
+  })
+
+  it("asks for nothing in grace while a payment of the renewal is processing", () => {
+    expect(
+      computeDunningBanners(
+        subscription({ status: "grace", grace_until: "2026-09-08T00:00:00Z" }),
+        openRenewal,
+        t,
+        new Set([openRenewal[0].id])
+      ).map((b) => [b.id, b.severity])
+    ).toEqual([["dunning-grace-processing", "info"]])
+  })
+
+  it("counts a processing extension in grace, which ends grace too", () => {
+    const ext = pendingInvoice("extension")
+    expect(
+      computeDunningBanners(
+        subscription({ status: "grace", grace_until: "2026-09-08T00:00:00Z" }),
+        [...openRenewal, ext],
+        t,
+        new Set([ext.id])
+      ).map((b) => b.id)
+    ).toEqual(["dunning-grace-processing"])
+  })
+
+  it("tells an ended subscription its late payment is on its way instead of asking to resume", () => {
+    const closed = {
+      ...pendingInvoice("subscription"),
+      status: "failed" as const,
+    }
+    expect(
+      computeDunningBanners(
+        subscription({ status: "expired" }),
+        [closed],
+        t,
+        new Set([closed.id])
+      ).map((b) => [b.id, b.message])
+    ).toEqual([
+      ["dunning-expired-processing", "billing.dunning.expiredProcessing"],
+    ])
+  })
+
+  it("asks nothing in grace while any payment of the subscription is processing", () => {
+    const addon = pendingInvoice("addon_increase")
+    expect(
+      computeDunningBanners(
+        subscription({ status: "grace", grace_until: "2099-09-08T00:00:00Z" }),
+        [...openRenewal, addon],
+        t,
+        new Set([addon.id])
+      ).map((b) => b.id)
+    ).toEqual(["dunning-grace-processing"])
+  })
+
+  it("offers Resume when only a late extension payment is processing", () => {
+    const ext = { ...pendingInvoice("extension"), status: "failed" as const }
+    expect(
+      computeDunningBanners(
+        subscription({ status: "expired" }),
+        [ext],
+        t,
+        new Set([ext.id])
+      ).map((b) => b.id)
+    ).toEqual(["dunning-expired-resume"])
+  })
+
+  it("tells a past-due subscription its payment is on its way instead of asking to pay", () => {
+    expect(
+      computeDunningBanners(
+        subscription({ status: "past_due" }),
+        openRenewal,
+        t,
+        new Set([openRenewal[0].id])
+      ).map((b) => [b.id, b.severity])
+    ).toEqual([["dunning-past-due-processing", "info"]])
+  })
+
+  it("tells a past-due subscription to wait while an extension's payment is on its way", () => {
+    const ext = pendingInvoice("extension")
+    expect(
+      computeDunningBanners(
+        subscription({ status: "past_due" }),
+        [...openRenewal, ext],
+        t,
+        new Set([ext.id])
+      ).map((b) => b.id)
+    ).toEqual(["dunning-past-due-processing"])
+  })
+
+  it("leaves a cancellation in grace to the scheduled-cancel banner", () => {
+    expect(
+      computeDunningBanners(
+        subscription({
+          status: "grace",
+          grace_until: "2099-09-08T00:00:00Z",
+          scheduled_cancel_at: "2026-09-02T00:00:00Z",
+        }),
+        [],
+        t
+      )
+    ).toEqual([])
+  })
+
   it("shows nothing for a plain active subscription", () => {
     expect(computeDunningBanners(subscription(), [], t)).toEqual([])
   })

@@ -19,6 +19,30 @@ const (
 	routingKeyCheckoutClose = "billing.payment-link.expire"
 	routingKeyTrialExtend   = "billing.subscription.operator-trial-extend"
 	routingKeyPlanChange    = "billing.subscription.operator-plan-change"
+
+	// processingLink is true, for a payment link aliased pl, while a customer's
+	// payment of it is on its way and still counts, by the app's billing rule: a
+	// processing payment stops counting 14 days after its checkout was created.
+	processingLink = `(pl.status = 'processing' AND pl.created_at > now() - interval '14 days')`
+
+	// paymentOnItsWay is true, for the subscription whose id is the query's $1,
+	// while a customer's payment of it is on its way, by the app's billing rules:
+	// a payment of one of its pending invoices is processing, or it has ended and
+	// the payment of the renewal or activation its end closed is still processing
+	// (that payment brings it back when it lands). The app takes no other payment
+	// and makes no change that would close an invoice meanwhile.
+	paymentOnItsWay = `(
+		EXISTS (
+			SELECT 1 FROM billing.payment_links pl
+			JOIN billing.invoices i ON i.id = pl.invoice_id
+			WHERE i.subscription_id = $1 AND i.status = 'pending' AND ` + processingLink + `)
+		OR EXISTS (
+			SELECT 1 FROM billing.payment_links pl
+			JOIN billing.invoices i ON i.id = pl.invoice_id
+			JOIN billing.subscriptions s ON s.id = i.subscription_id
+			WHERE s.id = $1 AND s.status IN ('expired', 'cancelled')
+			  AND i.status IN ('failed', 'void') AND i.kind IN ('subscription', 'activation')
+			  AND ` + processingLink + `))`
 )
 
 type SupportUser struct {
@@ -40,6 +64,7 @@ type SupportOrganization struct {
 	BillingStatus string
 	TrialEnd      *time.Time
 	PeriodEnd     *time.Time
+	CustomRoles   []string
 }
 
 type SupportInvoice struct {
@@ -86,7 +111,13 @@ func GetSupportUserOrganizations(ctx context.Context, pool *pgxpool.Pool, authSu
 			COALESCE(p.name, '')        AS plan_name,
 			COALESCE(s.status, '')      AS billing_status,
 			s.trial_end,
-			s.period_end
+			s.period_end,
+			COALESCE((
+				SELECT array_agg(DISTINCT r.name ORDER BY r.name)
+				FROM organization.role_grants g
+				JOIN organization.roles r ON r.organization_id = g.organization_id AND r.id = g.role_id
+				WHERE g.organization_id = t.id AND g.auth_sub = $1
+			), '{}') AS custom_roles
 		FROM organization.organizations t
 		JOIN organization.memberships m ON m.organization_id = t.id AND m.auth_sub = $1
 		LEFT JOIN billing.subscriptions s ON s.subject_id = t.id::text
@@ -105,7 +136,7 @@ func GetSupportUserOrganizations(ctx context.Context, pool *pgxpool.Pool, authSu
 		if err := rows.Scan(
 			&o.ID, &o.Name, &o.Slug, &o.Status,
 			&o.Role, &o.Plan, &o.PlanName, &o.BillingStatus,
-			&o.TrialEnd, &o.PeriodEnd,
+			&o.TrialEnd, &o.PeriodEnd, &o.CustomRoles,
 		); err != nil {
 			return nil, fmt.Errorf("query.GetSupportUserOrganizations: scan: %w", err)
 		}
@@ -228,9 +259,10 @@ func SupportActivateSubscription(ctx context.Context, pool *pgxpool.Pool, organi
 // the refusals that depend on state Studio can read are checked here first,
 // with billing's own rules: both plans must be active (billing prices the
 // change from each), a cancelled subscription is resumed by its owner first,
-// and a scheduled downgrade whose renewal is already paid cannot be replaced
-// until it applies. A change of state between this read and the worker's
-// apply still ends in the worker's log.
+// a scheduled downgrade whose renewal is already paid cannot be replaced
+// until it applies, and nothing pending is voided and reissued while a
+// customer's payment of it is processing. A change of state between this read
+// and the worker's apply still ends in the worker's log.
 func SupportChangePlan(ctx context.Context, pool *pgxpool.Pool, organizationID, plan, cycle string) error {
 	var targetActive bool
 	err := pool.QueryRow(ctx, `SELECT active FROM billing.plans WHERE id = $1`, plan).Scan(&targetActive)
@@ -245,13 +277,14 @@ func SupportChangePlan(ctx context.Context, pool *pgxpool.Pool, organizationID, 
 	}
 
 	var (
-		status, currentPlan string
-		currentPlanActive   bool
-		scheduledFrom       *time.Time
-		scheduleLocked      bool
+		subscriptionID, status, currentPlan string
+		currentPlanActive                   bool
+		scheduledFrom                       *time.Time
+		scheduleLocked                      bool
 	)
 	err = pool.QueryRow(ctx, `
-		SELECT s.status,
+		SELECT s.id::text,
+		       s.status,
 		       s.plan,
 		       p.active,
 		       s.scheduled_effective_at,
@@ -259,10 +292,14 @@ func SupportChangePlan(ctx context.Context, pool *pgxpool.Pool, organizationID, 
 		FROM billing.subscriptions s
 		JOIN billing.plans p ON p.id = s.plan
 		WHERE s.subject_id = $1
-	`, organizationID).Scan(&status, &currentPlan, &currentPlanActive, &scheduledFrom, &scheduleLocked)
+	`, organizationID).Scan(&subscriptionID, &status, &currentPlan, &currentPlanActive, &scheduledFrom, &scheduleLocked)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return fmt.Errorf("no subscription found for organization %s", organizationID)
 	}
+	if err != nil {
+		return fmt.Errorf("query.SupportChangePlan: %w", err)
+	}
+	processing, err := subscriptionPaymentOnItsWay(ctx, pool, subscriptionID)
 	if err != nil {
 		return fmt.Errorf("query.SupportChangePlan: %w", err)
 	}
@@ -274,6 +311,8 @@ func SupportChangePlan(ctx context.Context, pool *pgxpool.Pool, organizationID, 
 	case scheduleLocked && scheduledFrom != nil:
 		return fmt.Errorf("a scheduled change is already paid for and takes effect on %s; change the plan after that",
 			scheduledFrom.UTC().Format("2006-01-02"))
+	case processing:
+		return fmt.Errorf("a payment of the subscription is processing; change the plan once it settles or fails")
 	}
 
 	tag, err := pool.Exec(ctx, `
@@ -350,8 +389,25 @@ func GetAtRiskInvoices(ctx context.Context, pool *pgxpool.Pool) ([]AtRiskInvoice
 // invoice turns paid, the subscription renews or reactivates, a billing
 // suspension lifts and the next renewal is scheduled. Studio only writes the
 // outbox row for a still-pending invoice; the invoice changes once the
-// worker has run.
+// worker has run. It is refused while a payment of the subscription is on its
+// way: that payment would then arrive for a paid invoice, or this one's effects
+// would close the invoice it lands on.
 func SupportMarkInvoicePaid(ctx context.Context, pool *pgxpool.Pool, invoiceID string) error {
+	var subscriptionID string
+	err := pool.QueryRow(ctx, `SELECT subscription_id::text FROM billing.invoices WHERE id = $1`, invoiceID).Scan(&subscriptionID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return fmt.Errorf("invoice %s not found or not in pending status", invoiceID)
+	}
+	if err != nil {
+		return fmt.Errorf("query.SupportMarkInvoicePaid: %w", err)
+	}
+	processing, err := subscriptionPaymentOnItsWay(ctx, pool, subscriptionID)
+	if err != nil {
+		return fmt.Errorf("query.SupportMarkInvoicePaid: %w", err)
+	}
+	if processing {
+		return fmt.Errorf("a payment of this subscription is processing; mark the invoice paid once it settles or fails")
+	}
 	tag, err := pool.Exec(ctx, `
 		WITH target AS (
 			SELECT gen_random_uuid() AS id, i.id AS invoice_id, s.subject_id
@@ -377,13 +433,37 @@ func SupportMarkInvoicePaid(ctx context.Context, pool *pgxpool.Pool, invoiceID s
 // SupportVoidInvoice voids a pending invoice, expires its open payment links
 // and queues closing each link's checkout at its provider (the app's billing
 // worker calls Stripe/Xendit), all in one transaction — a voided invoice must
-// not stay payable on a checkout the provider still has open.
+// not stay payable on a checkout the provider still has open. It is refused while
+// a payment of the subscription is on its way, as the app refuses any change that
+// closes an invoice meanwhile.
 func SupportVoidInvoice(ctx context.Context, pool *pgxpool.Pool, invoiceID string) error {
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("query.SupportVoidInvoice: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+
+	// The app moves a payment link under its subscription's row lock, so taking it
+	// first means a payment that starts processing is either seen here or waits.
+	var lockedSubscription string
+	err = tx.QueryRow(ctx, `
+		SELECT s.id::text FROM billing.subscriptions s
+		JOIN billing.invoices i ON i.subscription_id = s.id
+		WHERE i.id = $1
+		FOR UPDATE OF s`, invoiceID).Scan(&lockedSubscription)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return fmt.Errorf("invoice %s not found or not in pending status", invoiceID)
+	}
+	if err != nil {
+		return fmt.Errorf("query.SupportVoidInvoice: lock subscription: %w", err)
+	}
+	processing, err := subscriptionPaymentOnItsWay(ctx, tx, lockedSubscription)
+	if err != nil {
+		return fmt.Errorf("query.SupportVoidInvoice: %w", err)
+	}
+	if processing {
+		return fmt.Errorf("a payment of this subscription is processing; void the invoice once it settles or fails")
+	}
 
 	var orgID, subscriptionID string
 	err = tx.QueryRow(ctx, `
@@ -518,4 +598,13 @@ func SupportMarkPaymentRefunded(ctx context.Context, pool *pgxpool.Pool, payment
 		return fmt.Errorf("payment %s not found or not waiting for review", paymentID)
 	}
 	return nil
+}
+
+// subscriptionPaymentOnItsWay reports paymentOnItsWay for subscriptionID.
+func subscriptionPaymentOnItsWay(ctx context.Context, q interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}, subscriptionID string) (bool, error) {
+	var processing bool
+	err := q.QueryRow(ctx, `SELECT `+paymentOnItsWay, subscriptionID).Scan(&processing)
+	return processing, err
 }

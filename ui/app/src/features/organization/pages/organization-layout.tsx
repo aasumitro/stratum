@@ -18,7 +18,17 @@ import {
   isBillingSuspensionReason,
   isSelfSuspensionReason,
 } from "@/hooks/use-billing-status"
+import { useInvoices, usePaymentLinks } from "@/features/billing/hooks"
+import {
+  latePaymentOnItsWay,
+  processingInvoiceIds,
+} from "@/features/billing/utils"
 import { Banner, type BannerItem } from "@/components/shared/banner"
+import { ErrorState } from "@/components/shared/error-state"
+import { OrganizationMfaGate } from "@/features/organization/components/organization-mfa-gate"
+import { parseApiError } from "@/lib/api/error"
+import { organizationLoadState } from "@/features/organization/utils/organization-load-state"
+import { suspendedOwnerBillingBannerKey } from "@/features/organization/utils/suspended-owner-banner"
 import { Button } from "@/components/ui/button"
 
 // Routes accessible even when billing is blocked by a pending invoice.
@@ -45,13 +55,19 @@ export function OrganizationLayout() {
     localStorage.setItem("active_organization_id", organizationId)
   }, [organizationId, session])
 
+  // Only a refusal (401/403/404) means access is gone; see
+  // organizationLoadState for every outcome.
   const {
     data: wsData,
     isError,
     error,
-  } = useOrganization(organizationId, {
-    retry: false,
-  })
+    isFetching,
+    refetch,
+  } = useOrganization(organizationId)
+  const loadState = organizationLoadState(isError, error, !!wsData)
+  const mfaRequired = loadState === "mfa"
+  const refused = loadState === "refused"
+  const unavailable = loadState === "unavailable"
 
   useEffect(() => {
     // Signing out clears the session cookie and then queryClient.clear()s
@@ -60,13 +76,11 @@ export function OrganizationLayout() {
     // navigation actually unmounts this page. That 401 is an artifact of
     // logging out on purpose, not a real "access denied", so it's only
     // worth surfacing while a session still exists.
-    if (!isError || !session) return
-    const msg =
-      (error as { error?: string })?.error ?? t("organization.accessDenied")
+    if (!refused || !session) return
     localStorage.removeItem("active_organization_id")
-    toast.error(msg)
+    toast.error(parseApiError(error, t("organization.accessDenied")))
     void navigate({ to: "/organizations" })
-  }, [isError, error, navigate, t, session])
+  }, [refused, error, navigate, t, session])
 
   const {
     isOwner,
@@ -75,6 +89,7 @@ export function OrganizationLayout() {
     hasBlockingInvoice,
     role,
     canViewBilling,
+    accessPending,
   } = usePermissions()
   const organization = wsData?.data
   const isSuspended = organization?.status === "suspended"
@@ -148,9 +163,24 @@ export function OrganizationLayout() {
     activationUnpaid && !isOwner && !isSuspended
   // An expired subscription only has an invoice to pay once the owner
   // resumes it — until then, "pay the unpaid invoice" would point at nothing.
-  const ownerBillingBannerKey = hasPendingInvoice
-    ? "organization.suspendedOwnerBillingBanner"
-    : "organization.suspendedOwnerExpiredBanner"
+  // While the payment of the renewal its end closed is still on its way, that
+  // payment brings it back and Resume waits for it.
+  const ownerOfEndedSubscription = isOwner && isBillingCausedSuspension
+  const { data: invoicesData, isLoading: invoicesLoading } = useInvoices(
+    organizationId,
+    ownerOfEndedSubscription
+  )
+  const { data: linksData, isLoading: linksLoading } = usePaymentLinks(
+    organizationId,
+    ownerOfEndedSubscription
+  )
+  const ownerBillingBannerKey = suspendedOwnerBillingBannerKey(
+    latePaymentOnItsWay(
+      invoicesData?.data ?? [],
+      processingInvoiceIds(linksData?.data ?? [])
+    ),
+    hasPendingInvoice
+  )
 
   const banners: BannerItem[] = []
   if (showSuspendedBanner && !isOwner) {
@@ -163,7 +193,13 @@ export function OrganizationLayout() {
       action: copyOwnerEmailAction,
     })
   }
-  if (showSuspendedBanner && isOwner) {
+  // Shown once the invoices and payment links are known, so the owner is not
+  // first asked to resume and then told a payment is on its way.
+  if (
+    showSuspendedBanner &&
+    isOwner &&
+    !(ownerOfEndedSubscription && (linksLoading || invoicesLoading))
+  ) {
     banners.push({
       id: "suspended",
       severity: "warning",
@@ -227,28 +263,49 @@ export function OrganizationLayout() {
   // send those visitors to Settings instead, same as a role-gated Settings
   // section simply not being in the DOM. Segment→allowed mirrors ORG_NAV's
   // own `allowed` fields, so a future nav item only needs an entry here.
+  // It waits for the caller's grants, which may open the segment.
   const isSegmentAllowed = currentSegment === "billing" ? canViewBilling : true
   useEffect(() => {
-    if (role === undefined || !currentSegment || isSegmentAllowed) return
+    if (role === undefined || accessPending) return
+    if (!currentSegment || isSegmentAllowed) return
     void navigate({
       to: "/organization/$organizationId/settings",
       params: { organizationId },
     })
-  }, [role, isSegmentAllowed, currentSegment, navigate, organizationId])
+  }, [
+    role,
+    accessPending,
+    isSegmentAllowed,
+    currentSegment,
+    navigate,
+    organizationId,
+  ])
 
   return (
     <div className="flex flex-1 flex-col gap-6">
-      {/* Suspended lockout: shell stays, banner names who can help
-          (member/admin) or the reason + fix (owner). Every page below
-          stays reachable; UI-only mutation gating happens per-page. */}
-      <Banner banners={banners} />
+      {mfaRequired ? (
+        <OrganizationMfaGate organizationId={organizationId} />
+      ) : unavailable ? (
+        <ErrorState
+          message={parseApiError(error, t("errors.stateDefaultMessage"))}
+          onRetry={() => void refetch({ cancelRefetch: false })}
+          retrying={isFetching}
+        />
+      ) : (
+        <>
+          {/* Suspended lockout: shell stays, banner names who can help
+              (member/admin) or the reason + fix (owner). Every page below
+              stays reachable; UI-only mutation gating happens per-page. */}
+          <Banner banners={banners} />
 
-      {/* Keyed by organizationId: switching organizations — including
-          editing the URL directly — only changes this param, it doesn't
-          remount the route. Without a key, any local state in a page below
-          here (an open dialog, a pending mutation, a selected id) survives
-          the switch and can end up acting against the new organization. */}
-      <Outlet key={organizationId} />
+          {/* Keyed by organizationId: switching organizations — including
+              editing the URL directly — only changes this param, it doesn't
+              remount the route. Without a key, any local state in a page below
+              here (an open dialog, a pending mutation, a selected id) survives
+              the switch and can end up acting against the new organization. */}
+          <Outlet key={organizationId} />
+        </>
+      )}
     </div>
   )
 }

@@ -98,6 +98,18 @@ export interface BroadcastLog {
   sent_at: string
 }
 
+export interface CancellationDetail {
+  reason: string
+  details: string
+  plan: string
+  at: string
+}
+
+export interface CancellationReport {
+  counts: ReasonCount[] | null
+  latest: CancellationDetail[] | null
+}
+
 export interface ComponentStatus {
   postgres: string
   redis: string
@@ -369,6 +381,11 @@ export interface ProjectMetrics {
   top_plans_by_organization: PlanCount[] | null
 }
 
+export interface ReasonCount {
+  reason: string
+  count: number
+}
+
 export interface RedisPoolStats {
   total_conns: number
   idle_conns: number
@@ -437,6 +454,7 @@ export interface UserOrganization {
   billing_status: string
   trial_end: string | null
   period_end: string | null
+  custom_roles: string[] | null
 }
 
 export interface UserResult {

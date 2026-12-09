@@ -7,7 +7,7 @@ A working B2B SaaS reference stack — multi-tenancy, billing, notifications, au
 
 ## What's Included
 
-- **Multi-tenant organizations** — memberships, roles (owner / admin / member), RBAC, invitations, invite codes, suspension
+- **Multi-tenant organizations** — memberships, roles (owner / admin / member, plus owner-defined custom roles), RBAC, invitations, invite codes, suspension
 - **Auth** — JWT/JWKS validation (Supabase), no passwords to manage
 - **Billing** — subscriptions, free trial, multi-currency (USD / IDR), proration, invoices with tax, PDF export, Stripe + Xendit payment links, webhooks, auto-renewal, usage metering, plan feature gates, dunning flow
 - **File storage** — avatar upload, organization logo via Supabase Storage

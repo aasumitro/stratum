@@ -138,6 +138,10 @@ export function useDeleteWebhook(organizationId: string) {
         void queryClient.invalidateQueries({
           queryKey: queryKeys.organizations.webhooks(organizationId),
         })
+        // The endpoint's role grants go with it.
+        void queryClient.invalidateQueries({
+          queryKey: queryKeys.organizations.roles(organizationId),
+        })
       },
     },
   })

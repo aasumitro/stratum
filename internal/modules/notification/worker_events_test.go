@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -302,6 +303,35 @@ func TestIntegration_HandleSubscriptionExpired_NotifiesOwner(t *testing.T) {
 		t.Fatalf("HandleSubscriptionExpired: %v", err)
 	}
 	assertNotifChannelExists(t, pool, orgID, "subscription_expired")
+}
+
+// A grace that began tells the owner until when access lasts, in a copy that
+// depends on whether a payment is already on its way: the payload carries both, so
+// the web app can translate either.
+func TestIntegration_HandleSubscriptionGraceStarted_NotifiesOwner(t *testing.T) {
+	for i, processing := range []bool{false, true} {
+		pool := testPoolNotif(t)
+		orgID := []string{"00000000-0000-0000-0000-0000000096f1", "00000000-0000-0000-0000-0000000096f2"}[i]
+		t.Cleanup(func() { cleanupNotifByOrganization(pool, orgID) })
+
+		mod := notification.New(pool, nil, markReadOwnerReader{}, nil, "", nil)
+		until := time.Date(2026, 12, 9, 0, 0, 0, 0, time.UTC)
+		body := encodeEnvNotif("grace-0"+strconv.Itoa(i), events.RoutingKeySubscriptionGraceStarted, orgID,
+			events.SubscriptionGraceStarted{OrgID: orgID, Plan: "growth", AccessUntil: until, PaymentProcessing: processing})
+
+		if err := mod.Worker.HandleSubscriptionGraceStarted(t.Context(), body); err != nil {
+			t.Fatalf("HandleSubscriptionGraceStarted: %v", err)
+		}
+		var payload map[string]any
+		if err := pool.QueryRow(t.Context(),
+			`SELECT payload FROM notification.messages WHERE organization_id = $1 AND channel = 'subscription_grace'`, orgID,
+		).Scan(&payload); err != nil {
+			t.Fatalf("read notification: %v", err)
+		}
+		if payload["access_until"] != "Dec 9, 2026" || payload["payment_processing"] != processing {
+			t.Errorf("processing=%v: payload = %v", processing, payload)
+		}
+	}
 }
 
 func TestIntegration_HandleSubscriptionResumed_NotifiesOwner(t *testing.T) {

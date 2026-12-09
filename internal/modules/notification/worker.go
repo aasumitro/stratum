@@ -362,6 +362,44 @@ func (w *Worker) HandleSubscriptionExpired(ctx context.Context, body []byte) err
 	return nil
 }
 
+// HandleSubscriptionGraceStarted tells the organization owner that the period
+// ended with its renewal unpaid and access continues in grace, until when, and
+// what keeps it: paying the renewal, or a payment already on its way settling.
+func (w *Worker) HandleSubscriptionGraceStarted(ctx context.Context, body []byte) error {
+	evt, err := events.Decode[events.SubscriptionGraceStarted](body)
+	if err != nil {
+		return fmt.Errorf("notification.HandleSubscriptionGraceStarted: decode: %w", err)
+	}
+	accessUntil := evt.AccessUntil.Format("Jan 2, 2006")
+	inAppBody := fmt.Sprintf("Your renewal is unpaid. Access continues until %s; pay it from Billing to keep your organization active.", accessUntil)
+	if evt.PaymentProcessing {
+		inAppBody = fmt.Sprintf("Your payment is still being processed. Access continues while it settles, until %s at the latest.", accessUntil)
+	}
+	subject := "Renewal overdue"
+	if evt.PaymentProcessing {
+		subject = "Payment processing"
+	}
+	payload, _ := json.Marshal(map[string]any{"access_until": accessUntil, "payment_processing": evt.PaymentProcessing})
+	_, err = w.svc.send(
+		ctx, evt.OrgID, w.svc.resolveOwnerAuthSub(ctx, evt.OrgID),
+		"in_app", "subscription_grace", subject, inAppBody, payload,
+	)
+	email, name, lang, ownerSub := w.svc.resolveOwnerEmail(ctx, evt.OrgID)
+	if email != "" {
+		w.svc.sendEmail(ctx, evt.OrgID, email, ownerSub, "subscription_grace", lang, mailer.TemplateData{
+			OrganizationName:  name,
+			PlanName:          evt.Plan,
+			DueDate:           accessUntil,
+			ActionURL:         fmt.Sprintf("%s/organization/%s/billing", w.svc.appURL, evt.OrgID),
+			PaymentProcessing: evt.PaymentProcessing,
+		})
+	}
+	if err != nil {
+		return fmt.Errorf("notification.HandleSubscriptionGraceStarted: %w", err)
+	}
+	return nil
+}
+
 // HandleSubscriptionResumed notifies the organization owner that the subscription was reactivated.
 func (w *Worker) HandleSubscriptionResumed(ctx context.Context, body []byte) error {
 	evt, err := events.Decode[events.SubscriptionResumed](body)
@@ -407,7 +445,8 @@ func (w *Worker) HandleSubscriptionPaymentRemind(ctx context.Context, body []byt
 	return nil
 }
 
-// HandleSubscriptionPaymentFinal sends the day-7 final dunning warning before suspension.
+// HandleSubscriptionPaymentFinal sends the final dunning warning before suspension (day 7
+// after a failed payment, day 6 of grace).
 func (w *Worker) HandleSubscriptionPaymentFinal(ctx context.Context, body []byte) error {
 	evt, err := events.Decode[events.InvoiceFailed](body)
 	if err != nil {

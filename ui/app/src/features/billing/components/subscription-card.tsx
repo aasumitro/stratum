@@ -99,7 +99,8 @@ export function SubscriptionCard({ organizationId }: Props) {
     isOwner &&
     (sub.status === "active" ||
       sub.status === "trialing" ||
-      sub.status === "past_due")
+      sub.status === "past_due" ||
+      sub.status === "grace")
   // cancelled/expired both get a dedicated banner+action at the top of the
   // page (billing-layout.tsx's dunning banner — one banner, one action per
   // state) instead of a header button.
@@ -163,6 +164,13 @@ export function SubscriptionCard({ organizationId }: Props) {
                   currency={sub.currency}
                   periodEnd={sub.period_end}
                   canCancel={canCancel}
+                  subscriptionStatus={sub.status}
+                  offersAllowed={
+                    sub.status !== "trialing" &&
+                    !sub.scheduled_plan &&
+                    !sub.scheduled_cancel_at &&
+                    !sub.scheduled_effective_at
+                  }
                 />
               </Suspense>
             </div>

@@ -41,6 +41,7 @@ export function billingBadge(status: string) {
     trialing: "secondary",
     cancelled: "outline",
     past_due: "destructive",
+    grace: "destructive",
     expired: "destructive",
   }
   return (

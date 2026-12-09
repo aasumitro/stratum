@@ -83,7 +83,7 @@ func TestOverage_PreviewAndDowngrade_CompleteOnAPoolOfOneConnection(t *testing.T
 		c.Set("organization.organization", contracts.OrganizationInfo{
 			ID: orgID, Slug: "test-ws", Name: "Test WS", Status: "active", OwnerID: owner,
 		})
-		c.Set("organization.role", contracts.RoleOwner)
+		middleware.SetAccess(c, contracts.Access{Role: contracts.RoleOwner, Capabilities: contracts.BuiltInCapabilities(contracts.RoleOwner)})
 		c.Next()
 	}
 	noopMW := func(c *gin.Context) { c.Next() }

@@ -1,4 +1,5 @@
 import { useRef, useState } from "react"
+import { useQueryClient } from "@tanstack/react-query"
 import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
 import { IconLoader2 } from "@tabler/icons-react"
@@ -17,6 +18,7 @@ import {
   PROVIDER_REQUEST_TIMEOUT_MS,
   useHTTPActionPost,
 } from "@/lib/api/action"
+import { queryKeys } from "@/lib/api/keys"
 import { API } from "@/lib/api/path"
 import { capture } from "@/lib/analytics"
 import { formatMoney } from "@/lib/format"
@@ -49,7 +51,8 @@ export function PayButton({
   currency,
   awaitingPayment,
 }: Props) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const queryClient = useQueryClient()
   const [dialogOpen, setDialogOpen] = useState(false)
   const [opening, setOpening] = useState(false)
   const [code, setCode] = useState("")
@@ -88,11 +91,26 @@ export function PayButton({
         setOpening(false)
         setDialogOpen(false)
       },
-      onError: () => {
+      onError: (err) => {
         winRef.current?.close()
         winRef.current = null
-        toast.error(t("billing.invoices.payFailed"))
+        // A refusal with its own copy (a payment processing) says so; any other
+        // keeps the general failure rather than the server's untranslated text.
+        const code = (err as { status?: { code?: string } }).status?.code
+        const key = `errors.codes.${code}`
+        toast.error(
+          code && i18n.exists(key) ? t(key) : t("billing.invoices.payFailed")
+        )
         setOpening(false)
+        // A refusal can mean a payment began elsewhere (another tab, the
+        // provider's page): read the invoices and links again so the row shows
+        // what is on its way instead of offering Pay again.
+        void queryClient.invalidateQueries({
+          queryKey: queryKeys.billing.invoices(organizationId),
+        })
+        void queryClient.invalidateQueries({
+          queryKey: queryKeys.billing.paymentLinks(organizationId),
+        })
       },
     },
   })

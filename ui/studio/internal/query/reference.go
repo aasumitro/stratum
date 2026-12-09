@@ -159,7 +159,7 @@ func DeleteRefCurrency(ctx context.Context, pool *pgxpool.Pool, code string) err
 		WHERE code = $1
 		  AND NOT EXISTS (
 		      SELECT 1 FROM billing.subscriptions
-		      WHERE currency = $1 AND status IN ('active', 'trialing')
+		      WHERE currency = $1 AND status IN ('active', 'trialing', 'past_due', 'grace')
 		  )
 		  AND NOT EXISTS (SELECT 1 FROM ref.countries WHERE currency_code = $1)
 	`, code)
@@ -172,13 +172,13 @@ func DeleteRefCurrency(ctx context.Context, pool *pgxpool.Pool, code string) err
 
 	var subCount, countryCount int64
 	if err := pool.QueryRow(ctx, `
-		SELECT (SELECT COUNT(*) FROM billing.subscriptions WHERE currency = $1 AND status IN ('active', 'trialing')),
+		SELECT (SELECT COUNT(*) FROM billing.subscriptions WHERE currency = $1 AND status IN ('active', 'trialing', 'past_due', 'grace')),
 		       (SELECT COUNT(*) FROM ref.countries WHERE currency_code = $1)
 	`, code).Scan(&subCount, &countryCount); err != nil {
 		return fmt.Errorf("query.DeleteRefCurrency: %w", err)
 	}
 	if subCount > 0 {
-		return fmt.Errorf("currency %q is used by %d active subscription(s) — deactivate it instead of deleting", code, subCount)
+		return fmt.Errorf("currency %q is used by %d live subscription(s) — deactivate it instead of deleting", code, subCount)
 	}
 	if countryCount > 0 {
 		return fmt.Errorf("currency %q is assigned to %d country record(s) — update those countries first", code, countryCount)

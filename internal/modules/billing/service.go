@@ -10,6 +10,7 @@ import (
 
 	"github.com/aasumitro/stratum/internal/contracts"
 	"github.com/aasumitro/stratum/internal/contracts/events"
+	"github.com/aasumitro/stratum/internal/platform/apperr"
 	"github.com/aasumitro/stratum/internal/platform/db"
 )
 
@@ -31,6 +32,13 @@ const (
 	currencyUSD     = "USD"
 	providerStripe  = "stripe"
 	providerXendit  = "xendit"
+
+	// statusGrace is a subscription whose period ended with its renewal still
+	// unpaid: access continues until grace_until.
+	statusGrace = "grace"
+	// statusProcessing is a payment link whose checkout the customer completed
+	// with a method that settles later; the provider reports the outcome.
+	statusProcessing = "processing"
 
 	cycleMonthly = "monthly"
 	cycleYearly  = "yearly"
@@ -82,6 +90,8 @@ const (
 	// shared by the immediate-trial path, the schedule-at-renewal path, and
 	// the renewal worker's own apply step.
 	actionDowngrade = "downgrade"
+	// actionGrace is subscription_history.action for entering grace.
+	actionGrace = "grace"
 
 	// Shared apperr code/message for ErrCancellationScheduled, classified
 	// identically everywhere it's returned (plan downgrade, addon decrease
@@ -93,6 +103,22 @@ const (
 	// themselves, because it has no price to charge.
 	planNotSelfServeCode = "PLAN_NOT_SELF_SERVICE"
 	planNotSelfServeMsg  = "this plan is not available to pick; contact us instead"
+
+	// graceDays is how long a subscription keeps access after its period ends
+	// with the renewal unpaid. processingMaxDays is the longest a processing
+	// payment keeps it after period_end: a payment slower than that expires
+	// the subscription, and a late payment is recovered as a Resume.
+	graceDays         = 7
+	processingMaxDays = 14
+
+	// paymentProcessingCode refuses what would take a second payment, or void or
+	// reissue an invoice, while a payment of it is on its way.
+	paymentProcessingCode = "PAYMENT_PROCESSING"
+	paymentProcessingMsg  = "a payment is still processing; try again once it settles"
+	// gracePaymentRequiredCode refuses, while in grace, what would add to what the
+	// overdue renewal pays for.
+	gracePaymentRequiredCode = "GRACE_PAYMENT_REQUIRED"
+	gracePaymentRequiredMsg  = "pay the overdue renewal first; this change is available again once it is paid"
 )
 
 var (
@@ -113,7 +139,36 @@ var (
 	ErrPlanChangeNotAllowed        = errors.New("subscription is not in a state that allows plan changes")
 	ErrNoScheduledCancellation     = errors.New("no scheduled cancellation to undo")
 	ErrCancellationScheduled       = errors.New("subscription is scheduled to cancel")
+	ErrPaymentProcessing           = errors.New("a payment of this subscription is processing")
 )
+
+func errPaymentProcessing() error {
+	return apperr.Validation(paymentProcessingCode, paymentProcessingMsg)
+}
+
+func errGracePaymentRequired() error {
+	return apperr.Validation(gracePaymentRequiredCode, gracePaymentRequiredMsg)
+}
+
+// refuseWhileProcessing refuses an owner action that would void or reissue one of
+// sub's pending invoices while a payment of one of them is processing: the money
+// would arrive for an invoice that no longer takes it. On an ended subscription
+// it also waits for the late payment of the period its end closed: a change of
+// plan or add-ons would stop that payment bringing it back (purchaseGrewSince).
+func (s *service) refuseWhileProcessing(ctx context.Context, sub *subscriptionRecord) error {
+	q := s.querier(ctx)
+	processing, err := s.repo.hasProcessingPayment(ctx, q, sub.ID)
+	if err == nil && !processing {
+		processing, err = s.repo.latePaymentProcessing(ctx, q, sub.ID)
+	}
+	if err != nil {
+		return err
+	}
+	if processing {
+		return errPaymentProcessing()
+	}
+	return nil
+}
 
 func calculateTax(subtotalCents int64, taxRateBPS int) int64 {
 	return subtotalCents * int64(taxRateBPS) / 10000

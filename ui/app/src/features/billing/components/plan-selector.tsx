@@ -84,6 +84,10 @@ export function PlanSelector({
   const isChanging = selectedPlan !== currentPlan || cycle !== currentCycle
   const isDowngrade =
     selected && current && selected.sort_order < current.sort_order
+  // In grace the renewal is overdue: a higher plan or another cycle waits
+  // until it is paid. A downgrade still works and reprices the renewal.
+  const graceLocked =
+    subscriptionStatus === "grace" && isChanging && !isDowngrade
 
   const [showDowngradeWizard, setShowDowngradeWizard] = useState(false)
   const [showUpgradeWizard, setShowUpgradeWizard] = useState(false)
@@ -250,16 +254,24 @@ export function PlanSelector({
           </div>
         )}
 
+        {graceLocked && (
+          <p className="rounded-lg bg-muted p-3 text-sm text-muted-foreground">
+            {t("billing.plans.graceLocked")}
+          </p>
+        )}
         {isChanging &&
+          !graceLocked &&
           selectedPlan !== "custom" &&
           (isDowngrade && !downgradeAppliesNow(subscriptionStatus) ? (
             <p className="rounded-lg bg-muted p-3 text-sm text-muted-foreground">
               <b className="text-foreground">
                 {t("billing.plans.noChargeToday")}
               </b>{" "}
-              {t("billing.downgrade.scheduledReviewNote", {
-                date: formatDate(currentPeriodEnd),
-              })}
+              {subscriptionStatus === "grace"
+                ? t("billing.downgrade.graceReviewNote")
+                : t("billing.downgrade.scheduledReviewNote", {
+                    date: formatDate(currentPeriodEnd),
+                  })}
             </p>
           ) : (
             <InvoicePreviewNote
@@ -276,7 +288,12 @@ export function PlanSelector({
             {t("common.cancel")}
           </Button>
           <Button
-            disabled={!isChanging || selectedPlan === "custom" || !selected}
+            disabled={
+              !isChanging ||
+              graceLocked ||
+              selectedPlan === "custom" ||
+              !selected
+            }
             onClick={() => {
               if (isDowngrade) {
                 setShowDowngradeWizard(true)

@@ -2,6 +2,7 @@ export const queryKeys = {
   account: {
     me: () => ["account", "me"] as const,
     tasks: () => ["account", "tasks"] as const,
+    consents: () => ["account", "consents"] as const,
     task: (id: string) => ["account", "task", id] as const,
     sessions: (cursor?: string) => ["account", "sessions", cursor] as const,
     notifications: (organizationId?: string) =>
@@ -32,6 +33,7 @@ export const queryKeys = {
     webhooks: (id: string) => ["organizations", id, "webhooks"] as const,
     webhookDeliveries: (id: string, webhookId: string) =>
       ["organizations", id, "webhooks", webhookId, "deliveries"] as const,
+    roles: (id: string) => ["organizations", id, "roles"] as const,
   },
   billing: {
     subscription: (wsId: string) => ["billing", wsId, "subscription"] as const,

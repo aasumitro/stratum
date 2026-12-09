@@ -92,6 +92,20 @@ describe("SubscriptionStatusBanner", () => {
     }
   )
 
+  it("says access ends now, with nothing to undo, for a cancellation in grace", () => {
+    renderBanner(
+      subscription({
+        status: "grace",
+        grace_until: "2026-09-08T00:00:00Z",
+        scheduled_cancel_at: "2026-09-02T00:00:00Z",
+      })
+    )
+    screen.getByText("Subscription cancelled")
+    expect(
+      screen.queryByRole("button", { name: "Undo cancellation" })
+    ).toBeNull()
+  })
+
   it("hides the trial's activate action while a cancellation is scheduled", () => {
     renderBanner(
       subscription({

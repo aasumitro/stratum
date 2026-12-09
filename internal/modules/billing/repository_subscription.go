@@ -33,10 +33,15 @@ type subscriptionRecord struct {
 	// ScheduledEffectiveAt is when a scheduled plan downgrade or add-on
 	// decrease takes effect: the period end it was scheduled against.
 	ScheduledEffectiveAt *time.Time `json:"scheduled_effective_at,omitempty"`
+	// GraceUntil is when grace ends while the status is grace, unless a
+	// processing payment of the renewal or an extension holds it longer (at most
+	// 14 days after period_end). Once grace has ended without a payment it is
+	// the moment it did, kept until a Resume is shortened by the days used.
+	GraceUntil *time.Time `json:"grace_until,omitempty"`
 }
 
 const subsCols = `id, subject_type, subject_id, plan, status, cycle, currency, period_start, period_end, trial_end, created_at, updated_at,
-	scheduled_plan, scheduled_cycle, scheduled_requested_at, scheduled_cancel_at, scheduled_effective_at`
+	scheduled_plan, scheduled_cycle, scheduled_requested_at, scheduled_cancel_at, scheduled_effective_at, grace_until`
 
 func (r *repository) findSubscriptionBySubject(
 	ctx context.Context, q db.Querier,
@@ -48,7 +53,7 @@ func (r *repository) findSubscriptionBySubject(
 		subjectType, subjectID,
 	).Scan(&s.ID, &s.SubjectType, &s.SubjectID, &s.Plan, &s.Status,
 		&s.Cycle, &s.Currency, &s.PeriodStart, &s.PeriodEnd, &s.TrialEnd, &s.CreatedAt, &s.UpdatedAt,
-		&s.ScheduledPlan, &s.ScheduledCycle, &s.ScheduledRequestedAt, &s.ScheduledCancelAt, &s.ScheduledEffectiveAt)
+		&s.ScheduledPlan, &s.ScheduledCycle, &s.ScheduledRequestedAt, &s.ScheduledCancelAt, &s.ScheduledEffectiveAt, &s.GraceUntil)
 	if err != nil {
 		return nil, fmt.Errorf("billing.findSubscriptionBySubject: %w", err)
 	}
@@ -91,7 +96,7 @@ func (r *repository) insertSubscription(
 		subjectType, subjectID, plan, cycle, currency, now, periodEnd,
 	).Scan(&s.ID, &s.SubjectType, &s.SubjectID, &s.Plan, &s.Status,
 		&s.Cycle, &s.Currency, &s.PeriodStart, &s.PeriodEnd, &s.TrialEnd, &s.CreatedAt, &s.UpdatedAt,
-		&s.ScheduledPlan, &s.ScheduledCycle, &s.ScheduledRequestedAt, &s.ScheduledCancelAt, &s.ScheduledEffectiveAt)
+		&s.ScheduledPlan, &s.ScheduledCycle, &s.ScheduledRequestedAt, &s.ScheduledCancelAt, &s.ScheduledEffectiveAt, &s.GraceUntil)
 	if err != nil {
 		return nil, fmt.Errorf("billing.insertSubscription: %w", err)
 	}
@@ -112,7 +117,7 @@ func (r *repository) insertSubscriptionWithTrial(
 		subjectType, subjectID, plan, cycle, currency, now, trialEnd,
 	).Scan(&s.ID, &s.SubjectType, &s.SubjectID, &s.Plan, &s.Status,
 		&s.Cycle, &s.Currency, &s.PeriodStart, &s.PeriodEnd, &s.TrialEnd, &s.CreatedAt, &s.UpdatedAt,
-		&s.ScheduledPlan, &s.ScheduledCycle, &s.ScheduledRequestedAt, &s.ScheduledCancelAt, &s.ScheduledEffectiveAt)
+		&s.ScheduledPlan, &s.ScheduledCycle, &s.ScheduledRequestedAt, &s.ScheduledCancelAt, &s.ScheduledEffectiveAt, &s.GraceUntil)
 	if err != nil {
 		return nil, fmt.Errorf("billing.insertSubscriptionWithTrial: %w", err)
 	}
@@ -130,7 +135,7 @@ func (r *repository) updateSubscriptionPlan(
 		id, plan, cycle,
 	).Scan(&s.ID, &s.SubjectType, &s.SubjectID, &s.Plan, &s.Status,
 		&s.Cycle, &s.Currency, &s.PeriodStart, &s.PeriodEnd, &s.TrialEnd, &s.CreatedAt, &s.UpdatedAt,
-		&s.ScheduledPlan, &s.ScheduledCycle, &s.ScheduledRequestedAt, &s.ScheduledCancelAt, &s.ScheduledEffectiveAt)
+		&s.ScheduledPlan, &s.ScheduledCycle, &s.ScheduledRequestedAt, &s.ScheduledCancelAt, &s.ScheduledEffectiveAt, &s.GraceUntil)
 	if err != nil {
 		return nil, fmt.Errorf("billing.updateSubscriptionPlan: %w", err)
 	}
@@ -173,7 +178,7 @@ func (r *repository) activateTrialImmediately(
 		id, periodStart, periodEnd,
 	).Scan(&s.ID, &s.SubjectType, &s.SubjectID, &s.Plan, &s.Status,
 		&s.Cycle, &s.Currency, &s.PeriodStart, &s.PeriodEnd, &s.TrialEnd, &s.CreatedAt, &s.UpdatedAt,
-		&s.ScheduledPlan, &s.ScheduledCycle, &s.ScheduledRequestedAt, &s.ScheduledCancelAt, &s.ScheduledEffectiveAt)
+		&s.ScheduledPlan, &s.ScheduledCycle, &s.ScheduledRequestedAt, &s.ScheduledCancelAt, &s.ScheduledEffectiveAt, &s.GraceUntil)
 	if err != nil {
 		return nil, fmt.Errorf("billing.activateTrialImmediately: %w", err)
 	}
@@ -190,19 +195,31 @@ type overdueSubscription struct {
 	ExpectedEnd time.Time
 }
 
-// listOverdueSubscriptions returns every active/trialing/past_due
-// subscription whose current period end (trial_end for a trial, else
-// period_end) is already in the past — the set whose scheduled
-// SubscriptionCheck should have ended them but may have been lost. past_due
-// is included: it relies on that same single check to end at period_end.
+// listOverdueSubscriptions returns every subscription whose scheduled
+// SubscriptionCheck should have moved it on but may have been lost: an
+// active/trialing/past_due one whose current period end (trial_end for a
+// trial, else period_end) is already in the past — past_due is included, it
+// relies on that same single check to end at period_end — and one in grace
+// that is due to end: its grace is over and no processing payment holds it
+// within the processing limit, or its owner cancelled it.
 func (r *repository) listOverdueSubscriptions(ctx context.Context, q db.Querier) ([]overdueSubscription, error) {
 	rows, err := q.Query(ctx, `
-		SELECT id, subject_type, subject_id,
-		       status = 'trialing' AS is_trial,
-		       COALESCE(trial_end, period_end) AS expected_end
-		FROM billing.subscriptions
-		WHERE status IN ('active', 'trialing', 'past_due')
-		  AND COALESCE(trial_end, period_end) < now()`)
+		SELECT s.id, s.subject_type, s.subject_id,
+		       s.status = 'trialing' AS is_trial,
+		       COALESCE(s.trial_end, s.period_end) AS expected_end
+		FROM billing.subscriptions s
+		WHERE (s.status IN ('active', 'trialing', 'past_due')
+		       AND COALESCE(s.trial_end, s.period_end) < now())
+		   OR (s.status = 'grace'
+		       AND (s.scheduled_cancel_at IS NOT NULL
+		            OR (s.grace_until < now()
+		                AND NOT (s.period_end + make_interval(days => $1) > now()
+		                         AND EXISTS (
+		                             SELECT 1 FROM billing.payment_links pl
+		                             JOIN billing.invoices i ON i.id = pl.invoice_id
+		                             WHERE i.subscription_id = s.id AND i.status = 'pending'
+		                               AND i.kind = ANY($2)
+		                               AND `+processingCounts+`)))))`, processingMaxDays, graceHoldKinds)
 	if err != nil {
 		return nil, fmt.Errorf("billing.listOverdueSubscriptions: %w", err)
 	}
@@ -224,9 +241,9 @@ func (r *repository) listOverdueSubscriptions(ctx context.Context, q db.Querier)
 }
 
 // listDueSchedules returns every subscription whose schedule
-// applyScheduledAtBoundary would apply now: the boundary has passed, and the
-// renewal priced from it is paid (period_end moved past it) or the subscription
-// expired there. The condition mirrors scheduleDue, so nothing comes back that
+// applyScheduledAtBoundary would apply now, and whose re-send backoff has passed
+// (markScheduleResent): the boundary has passed, and the renewal priced from it
+// is paid (period_end moved past it) or the subscription expired there. The condition mirrors scheduleDue, so nothing comes back that
 // the apply would turn down. Only ID, SubjectType, SubjectID and
 // ScheduledEffectiveAt are filled.
 func (r *repository) listDueSchedules(ctx context.Context, q db.Querier) ([]subscriptionRecord, error) {
@@ -235,7 +252,10 @@ func (r *repository) listDueSchedules(ctx context.Context, q db.Querier) ([]subs
 		FROM billing.subscriptions
 		WHERE scheduled_effective_at < now()
 		  AND (status = 'expired'
-		       OR (status IN ('active', 'past_due') AND period_end > scheduled_effective_at))`)
+		       OR (status IN ('active', 'past_due', 'grace') AND period_end > scheduled_effective_at))
+		  -- Due again only once its backoff has passed. The slack keeps an hourly
+		  -- tick from missing an hour-long backoff by the seconds the tick drifts.
+		  AND (schedule_resend_at IS NULL OR schedule_resend_at <= now() + interval '5 minutes')`)
 	if err != nil {
 		return nil, fmt.Errorf("billing.listDueSchedules: %w", err)
 	}
@@ -262,7 +282,7 @@ func (r *repository) findSubscriptionByID(ctx context.Context, q db.Querier, id 
 		`SELECT `+subsCols+` FROM billing.subscriptions WHERE id = $1`, id,
 	).Scan(&s.ID, &s.SubjectType, &s.SubjectID, &s.Plan, &s.Status,
 		&s.Cycle, &s.Currency, &s.PeriodStart, &s.PeriodEnd, &s.TrialEnd, &s.CreatedAt, &s.UpdatedAt,
-		&s.ScheduledPlan, &s.ScheduledCycle, &s.ScheduledRequestedAt, &s.ScheduledCancelAt, &s.ScheduledEffectiveAt)
+		&s.ScheduledPlan, &s.ScheduledCycle, &s.ScheduledRequestedAt, &s.ScheduledCancelAt, &s.ScheduledEffectiveAt, &s.GraceUntil)
 	if err != nil {
 		return nil, fmt.Errorf("billing.findSubscriptionByID: %w", err)
 	}
@@ -284,7 +304,7 @@ func (r *repository) updateSubscriptionPlanAndPeriod(
 		id, plan, cycle, periodStart, periodEnd,
 	).Scan(&s.ID, &s.SubjectType, &s.SubjectID, &s.Plan, &s.Status,
 		&s.Cycle, &s.Currency, &s.PeriodStart, &s.PeriodEnd, &s.TrialEnd, &s.CreatedAt, &s.UpdatedAt,
-		&s.ScheduledPlan, &s.ScheduledCycle, &s.ScheduledRequestedAt, &s.ScheduledCancelAt, &s.ScheduledEffectiveAt)
+		&s.ScheduledPlan, &s.ScheduledCycle, &s.ScheduledRequestedAt, &s.ScheduledCancelAt, &s.ScheduledEffectiveAt, &s.GraceUntil)
 	if err != nil {
 		return nil, fmt.Errorf("billing.updateSubscriptionPlanAndPeriod: %w", err)
 	}
@@ -331,19 +351,54 @@ func (r *repository) updateSubscriptionPeriod(
 // statement — used when a subscription is definitively leaving the trialing
 // state (a paid reactivation after expiry or cancellation). The shared
 // updateSubscriptionPeriod leaves trial_end alone for callers that roll a
-// period forward without leaving a trial.
+// period forward without leaving a trial. grace_until is cleared with it: the
+// caller has already shortened the period by the grace days it recorded.
 func (r *repository) clearTrialEndAndUpdatePeriod(
 	ctx context.Context, q db.Querier,
 	id string, periodStart, periodEnd time.Time,
 ) error {
 	_, err := q.Exec(ctx, `
 		UPDATE billing.subscriptions
-		SET period_start = $2, period_end = $3, trial_end = NULL, updated_at = now()
+		SET period_start = $2, period_end = $3, trial_end = NULL, grace_until = NULL, updated_at = now()
 		WHERE id = $1`,
 		id, periodStart, periodEnd,
 	)
 	if err != nil {
 		return fmt.Errorf("billing.clearTrialEndAndUpdatePeriod: %w", err)
+	}
+	return nil
+}
+
+// enterGrace moves a subscription whose period ended unpaid into grace, which
+// ends at graceUntil.
+func (r *repository) enterGrace(ctx context.Context, q db.Querier, id string, graceUntil time.Time) error {
+	if _, err := q.Exec(ctx, `
+		UPDATE billing.subscriptions SET status = 'grace', grace_until = $2, updated_at = now() WHERE id = $1`,
+		id, graceUntil); err != nil {
+		return fmt.Errorf("billing.enterGrace: %w", err)
+	}
+	return nil
+}
+
+// leaveGrace returns a subscription in grace to active once a payment covers
+// its period. A grace that began at a trial's end leaves the trial with it.
+func (r *repository) leaveGrace(ctx context.Context, q db.Querier, id string) error {
+	if _, err := q.Exec(ctx, `
+		UPDATE billing.subscriptions
+		SET status = 'active', trial_end = NULL, grace_until = NULL, updated_at = now()
+		WHERE id = $1 AND status = 'grace'`, id); err != nil {
+		return fmt.Errorf("billing.leaveGrace: %w", err)
+	}
+	return nil
+}
+
+// endGrace records that a subscription's grace ended unpaid at endedAt, as its
+// status moves on to an ended one.
+func (r *repository) endGrace(ctx context.Context, q db.Querier, id, status string, endedAt time.Time) error {
+	if _, err := q.Exec(ctx, `
+		UPDATE billing.subscriptions SET status = $2, grace_until = $3, updated_at = now()
+		WHERE id = $1 AND status = 'grace'`, id, status, endedAt); err != nil {
+		return fmt.Errorf("billing.endGrace: %w", err)
 	}
 	return nil
 }
@@ -417,7 +472,7 @@ func (r *repository) applyScheduledPlanDowngrade(ctx context.Context, q db.Queri
 		subscriptionID,
 	).Scan(&s.ID, &s.SubjectType, &s.SubjectID, &s.Plan, &s.Status,
 		&s.Cycle, &s.Currency, &s.PeriodStart, &s.PeriodEnd, &s.TrialEnd, &s.CreatedAt, &s.UpdatedAt,
-		&s.ScheduledPlan, &s.ScheduledCycle, &s.ScheduledRequestedAt, &s.ScheduledCancelAt, &s.ScheduledEffectiveAt)
+		&s.ScheduledPlan, &s.ScheduledCycle, &s.ScheduledRequestedAt, &s.ScheduledCancelAt, &s.ScheduledEffectiveAt, &s.GraceUntil)
 	if err != nil {
 		return nil, fmt.Errorf("billing.applyScheduledPlanDowngrade: %w", err)
 	}
@@ -481,6 +536,8 @@ func (r *repository) syncScheduledEffectiveAt(ctx context.Context, q db.Querier,
 		            WHERE sa.subscription_id = s.id AND sa.scheduled_quantity IS NOT NULL)
 		        THEN COALESCE(s.scheduled_effective_at, s.period_end)
 		    END,
+		    schedule_resend_count = 0,
+		    schedule_resend_at = NULL,
 		    updated_at = now()
 		WHERE s.id = $1
 		RETURNING s.scheduled_effective_at`, subscriptionID).Scan(&effective)
@@ -494,9 +551,27 @@ func (r *repository) syncScheduledEffectiveAt(ctx context.Context, q db.Querier,
 // what moved period_end (an extension) was not priced from it.
 func (r *repository) moveScheduledEffectiveAt(ctx context.Context, q db.Querier, subscriptionID string, effective time.Time) error {
 	if _, err := q.Exec(ctx, `
-		UPDATE billing.subscriptions SET scheduled_effective_at = $2, updated_at = now()
+		UPDATE billing.subscriptions
+		SET scheduled_effective_at = $2, schedule_resend_count = 0, schedule_resend_at = NULL, updated_at = now()
 		WHERE id = $1 AND scheduled_effective_at IS NOT NULL`, subscriptionID, effective); err != nil {
 		return fmt.Errorf("billing.moveScheduledEffectiveAt: %w", err)
+	}
+	return nil
+}
+
+// markScheduleResent records that the reconcile re-sent a due schedule's apply,
+// and holds the next re-send off for twice as long as the last: 1h, 2h, 4h, 8h,
+// 16h, then a day. A schedule whose apply fails every time would otherwise
+// dead-letter again every hour. The shift is capped so the interval cannot
+// overflow however long a schedule stays stuck. It matches the boundary that was
+// listed, so a schedule whose boundary moved or cleared since is left alone.
+func (r *repository) markScheduleResent(ctx context.Context, q db.Querier, subscriptionID string, effective time.Time) error {
+	if _, err := q.Exec(ctx, `
+		UPDATE billing.subscriptions
+		SET schedule_resend_at = now() + least(make_interval(hours => 1 << least(schedule_resend_count, 5)), interval '24 hours'),
+		    schedule_resend_count = schedule_resend_count + 1
+		WHERE id = $1 AND scheduled_effective_at = $2`, subscriptionID, effective); err != nil {
+		return fmt.Errorf("billing.markScheduleResent: %w", err)
 	}
 	return nil
 }

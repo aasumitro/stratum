@@ -12,4 +12,5 @@ export const STATUS_COLORS: Record<string, string> = {
   cancelled: "bg-amber-500/15 text-amber-700 dark:text-amber-400",
   expired: "bg-red-500/15 text-red-700 dark:text-red-400",
   past_due: "bg-orange-500/15 text-orange-700 dark:text-orange-400",
+  grace: "bg-yellow-500/15 text-yellow-700 dark:text-yellow-400",
 }

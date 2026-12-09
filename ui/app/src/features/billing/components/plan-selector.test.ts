@@ -16,7 +16,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router"
-import { cleanup, render, screen } from "@testing-library/react"
+import { cleanup, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import "@/lib/i18n"
 
@@ -27,6 +27,7 @@ vi.mock("@/lib/api/axios", () => ({
 import { api } from "@/lib/api/axios"
 import { PlanSelector } from "./plan-selector"
 import type { Plan } from "@/types/reference"
+import type { SubscriptionStatus } from "@/types/billing"
 
 const organizationId = "org-1"
 
@@ -140,7 +141,7 @@ afterEach(() => {
   cleanup()
 })
 
-function renderSelector() {
+function renderSelector(subscriptionStatus: SubscriptionStatus = "active") {
   const rootRoute = createRootRoute()
   const route = createRoute({
     getParentRoute: () => rootRoute,
@@ -152,7 +153,7 @@ function renderSelector() {
         currentCycle: "monthly",
         currentPeriodEnd: "2026-09-01T00:00:00Z",
         currency: "USD",
-        subscriptionStatus: "active",
+        subscriptionStatus,
         open: true,
         onOpenChange: () => {},
       }),
@@ -173,6 +174,30 @@ function renderSelector() {
 }
 
 describe("PlanSelector", () => {
+  it("locks another cycle in grace until the renewal is paid, but not a downgrade", async () => {
+    setupApi()
+    renderSelector("grace")
+
+    ;(await screen.findByText("Yearly")).click()
+    await screen.findByText(
+      "Your renewal is overdue. Pay it first to move to a higher plan or another billing cycle; a lower plan still works now."
+    )
+    expect(
+      screen.getByRole("button", { name: "Continue" }).hasAttribute("disabled")
+    ).toBe(true)
+
+    ;(await screen.findByText("Monthly")).click()
+    ;(await screen.findByText("Solo")).click()
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole("button", { name: "Continue" })
+          .hasAttribute("disabled")
+      ).toBe(false)
+    )
+    expect(screen.queryByText(/Your renewal is overdue/)).toBeNull()
+  })
+
   it("shows scheduled-effective copy for a downgrade pick on a non-trialing subscription, not the proration note", async () => {
     setupApi()
     renderSelector()

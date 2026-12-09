@@ -1,5 +1,6 @@
 import { useState } from "react"
 import { useTranslation } from "react-i18next"
+import { toast } from "sonner"
 import { IconArrowBackUp } from "@tabler/icons-react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -18,12 +19,15 @@ import {
   useUndoScheduledAddonChange,
   useBillingSubscription,
   useInvoices,
+  usePaymentLinks,
 } from "@/features/billing/hooks"
 import { usePermissions } from "@/hooks/use-permissions"
 import {
   formatPrice,
   computeAmendmentDiff,
   applyAmendmentDiff,
+  paymentInProgress,
+  processingInvoiceIds,
 } from "@/features/billing/utils"
 import type { AmendmentDiff, AmendmentChange } from "@/features/billing/utils"
 import {
@@ -70,6 +74,13 @@ export function AddonsSection({ organizationId }: Props) {
   const invoicesById = new Map(
     (invoicesData?.data ?? []).map((inv) => [inv.id, inv])
   )
+  // While a payment of the subscription is on its way, no other is taken.
+  const { data: linksData, isLoading: linksLoading } =
+    usePaymentLinks(organizationId)
+  const payBlocked = paymentInProgress(
+    invoicesData?.data ?? [],
+    processingInvoiceIds(linksData?.data ?? [])
+  )
   const { mutateAsync: attach, isPending: attaching } =
     useAttachAddon(organizationId)
   const { mutateAsync: detach, isPending: detaching } =
@@ -82,6 +93,8 @@ export function AddonsSection({ organizationId }: Props) {
   const attached = attachedData?.data ?? []
   const cycle = subData?.data?.cycle ?? "monthly"
   const isTrialing = subData?.data?.status === "trialing"
+  // In grace the renewal is overdue: an increase waits until it is paid.
+  const inGrace = subData?.data?.status === "grace"
   const periodEnd = subData?.data?.period_end
   const scheduledDate = subData?.data
     ? scheduledChangeDate(subData.data)
@@ -101,6 +114,10 @@ export function AddonsSection({ organizationId }: Props) {
   function handlePickerCommit(staged: Record<string, number>) {
     const diff = computeAmendmentDiff(staged, attached)
     if (!diff.immediate.length && !diff.scheduled.length) return
+    if (inGrace && diff.immediate.length > 0) {
+      toast.error(t("billing.addons.graceLocked"))
+      return
+    }
     if (isTrialing) {
       if (diff.scheduled.length > 0) setTrialConfirmDiff(diff)
       else void applyAmendmentDiff(diff, attach, detach)
@@ -153,6 +170,11 @@ export function AddonsSection({ organizationId }: Props) {
               {t("billing.managedByNote")}
             </p>
           )}
+          {isOwner && inGrace && (
+            <p className="text-xs text-muted-foreground">
+              {t("billing.addons.graceLocked")}
+            </p>
+          )}
 
           {attached.length === 0 ? (
             <p className="text-sm text-muted-foreground">
@@ -190,14 +212,23 @@ export function AddonsSection({ organizationId }: Props) {
                       {addonRow.scheduled_quantity != null && (
                         <div className="flex items-center gap-1.5">
                           <Badge variant="outline">
-                            {scheduledRemoval
-                              ? t("billing.addons.scheduledRemovalBadge", {
-                                  date: formatDate(scheduledDate),
-                                })
-                              : t("billing.addons.scheduledQuantityBadge", {
-                                  quantity: addonRow.scheduled_quantity,
-                                  date: formatDate(scheduledDate),
-                                })}
+                            {inGrace
+                              ? scheduledRemoval
+                                ? t("billing.addons.scheduledRemovalGraceBadge")
+                                : t(
+                                    "billing.addons.scheduledQuantityGraceBadge",
+                                    {
+                                      quantity: addonRow.scheduled_quantity,
+                                    }
+                                  )
+                              : scheduledRemoval
+                                ? t("billing.addons.scheduledRemovalBadge", {
+                                    date: formatDate(scheduledDate),
+                                  })
+                                : t("billing.addons.scheduledQuantityBadge", {
+                                    quantity: addonRow.scheduled_quantity,
+                                    date: formatDate(scheduledDate),
+                                  })}
                           </Badge>
                           {isOwner && !scheduleLocked && (
                             <Button
@@ -224,6 +255,8 @@ export function AddonsSection({ organizationId }: Props) {
                             })}
                           </Badge>
                           {isOwner &&
+                            !payBlocked &&
+                            !linksLoading &&
                             addonRow.pending_invoice_id &&
                             (() => {
                               const pendingInvoice = invoicesById.get(

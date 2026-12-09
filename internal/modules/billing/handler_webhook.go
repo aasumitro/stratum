@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -75,9 +76,10 @@ func (h *handler) handleStripeWebhook(c *gin.Context) {
 	// Route by event type — only checkout.session.* and payment_intent.payment_failed are handled.
 	// All other event types are ACK'd immediately to prevent Stripe retries.
 	// A delayed-notification payment method (bank debit, transfer) completes
-	// the session unpaid ("checkout.session.completed" normalizes to pending)
-	// and reports the outcome later through the async_payment_* events, which
-	// carry the same Checkout Session and resolve the same way.
+	// the session unpaid ("checkout.session.completed" normalizes to
+	// processing: the money is on its way) and reports the outcome later
+	// through the async_payment_* events, which carry the same Checkout Session
+	// and resolve the same way.
 	var status string
 	ref := webhookLinkRef{externalID: payload.Data.Object.ID}
 	switch payload.Type {
@@ -91,6 +93,10 @@ func (h *handler) handleStripeWebhook(c *gin.Context) {
 		status = statusExpired
 	case "checkout.session.async_payment_failed", "payment_intent.payment_failed":
 		status = statusFailed
+		// The session's delayed payment failed: that checkout is over, and a
+		// redelivered "completed" for it must not make it look processing again.
+		// A payment_intent failure is one attempt; the session can still complete.
+		ref.closesCheckout = payload.Type == "checkout.session.async_payment_failed"
 		if payload.Type == "payment_intent.payment_failed" {
 			// The data object here is a PaymentIntent (pi_...), not the
 			// Checkout Session (cs_...) stored in payment_links.external_id
@@ -121,6 +127,7 @@ func (h *handler) handleStripeWebhook(c *gin.Context) {
 			c.Status(http.StatusOK) // unknown link — ACK to stop retries
 			return
 		}
+		response.LogInternal(c, "WEBHOOK_FAILED", err)
 		response.Error(
 			"WEBHOOK_FAILED",
 			"webhook processing failed",
@@ -170,17 +177,33 @@ func (h *handler) handleXenditWebhook(c *gin.Context) {
 	}
 
 	status := normalizeXenditStatus(payload.Status)
+	// Only a terminal outcome moves billing state. A PENDING or unrecognized status
+	// would otherwise write "pending" onto the link and make an expired or failed
+	// checkout look payable again, so it is acknowledged and changes nothing.
+	if status == statusPending {
+		// A status this code does not know is logged, so a new one Xendit
+		// starts sending is noticed rather than silently dropped.
+		if payload.Status != "PENDING" {
+			slog.WarnContext(c.Request.Context(), "billing.handleXenditWebhook: unrecognized invoice status ignored",
+				"invoice_id", payload.ID, "status", payload.Status)
+		}
+		c.Status(http.StatusOK)
+		return
+	}
 
-	// Idempotency key includes the raw status so PAID and EXPIRED deliveries for the
-	// same invoice ID are each processed once (terminal states never overlap).
+	// The idempotency key carries the status so PAID and EXPIRED deliveries for the
+	// same invoice are each processed once (terminal states never overlap). SETTLED
+	// is keyed as PAID: it is the same payment, so after a PAID it is a duplicate,
+	// and on its own (a PAID that never arrived) it still applies the payment.
 	if err := h.svc.processWebhook(
 		c.Request.Context(), "xendit",
-		payload.ID+"_"+payload.Status, webhookLinkRef{externalID: payload.ID}, status,
+		payload.ID+"_"+xenditEventStatus(payload.Status), webhookLinkRef{externalID: payload.ID}, status,
 	); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			c.Status(http.StatusOK)
 			return
 		}
+		response.LogInternal(c, "WEBHOOK_FAILED", err)
 		response.Error(
 			"WEBHOOK_FAILED",
 			"webhook processing failed",
@@ -245,6 +268,8 @@ func normalizeStripeStatus(s string) string {
 	switch s {
 	case statusPaid, "no_payment_required":
 		return statusPaid
+	case "unpaid":
+		return statusProcessing
 	case "canceled", statusCancelled:
 		return statusFailed
 	default:
@@ -252,9 +277,11 @@ func normalizeStripeStatus(s string) string {
 	}
 }
 
+// normalizeXenditStatus maps a Xendit invoice status to billing's. SETTLED follows
+// PAID once the funds reach the Xendit balance; either means the invoice was paid.
 func normalizeXenditStatus(s string) string {
 	switch s {
-	case "PAID":
+	case "PAID", "SETTLED":
 		return statusPaid
 	case "EXPIRED":
 		return statusExpired
@@ -263,6 +290,15 @@ func normalizeXenditStatus(s string) string {
 	default:
 		return statusPending
 	}
+}
+
+// xenditEventStatus is the status a Xendit callback is deduplicated under:
+// SETTLED shares PAID's key, since both report the same payment.
+func xenditEventStatus(s string) string {
+	if s == "SETTLED" {
+		return "PAID"
+	}
+	return s
 }
 
 func abs(n int64) int64 {

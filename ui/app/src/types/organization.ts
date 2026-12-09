@@ -1,3 +1,5 @@
+import type { Capability } from "@/lib/permissions-matrix"
+
 export type OrganizationStatus = "active" | "suspended" | "deleted"
 export type OrganizationRole = "owner" | "admin" | "member"
 export type MemberStatus = "active" | "suspended"
@@ -18,10 +20,48 @@ export interface Organization {
   suspended_reason?: string
   created_at: string
   updated_at: string
+  // Absent when the detail is not loaded; the role then comes from the organization list.
+  access?: OrganizationAccess
+}
+
+// The caller's access in one organization: the built-in role, the capabilities held on the whole
+// organization, and those held on single resources by resource id.
+export interface OrganizationAccess {
+  role: OrganizationRole
+  capabilities: Capability[]
+  resources: Record<string, Capability[]>
+}
+
+// A custom role: capabilities its grants add to a member's built-in role.
+export interface CustomRole {
+  id: string
+  name: string
+  capabilities: Capability[]
+  created_at: string
+  grants: CustomRoleGrant[]
+}
+
+// One custom role given to one member: on the whole organization when
+// webhook_endpoint_id is null, else on that endpoint alone.
+export interface CustomRoleGrant {
+  id: string
+  role_id: string
+  auth_sub: string
+  webhook_endpoint_id: string | null
+  created_at: string
+}
+
+export interface CustomRoles {
+  roles: CustomRole[]
+  // What a custom role may hold, and which of those apply to one webhook endpoint.
+  grantable: Capability[]
+  webhook_capabilities: Capability[]
+  limit: number
 }
 
 export interface OrganizationSettings {
   allowed_ips?: string[]
+  require_mfa?: boolean
   logo_url?: string
 }
 
@@ -47,6 +87,8 @@ export interface Member {
   email?: string
   full_name?: string
   avatar_url?: string
+  // Sent only to owners and admins.
+  mfa_enabled?: boolean
 }
 
 export interface Invitation {
@@ -153,14 +195,3 @@ export interface WebhookDelivery {
   delivered_at?: string
   created_at: string
 }
-
-export type PermissionFeature =
-  | "members"
-  | "invitations"
-  | "webhooks"
-  | "auditLog"
-  | "billing"
-  | "settingsGeneral"
-  | "settingsSecurity"
-  | "settingsDanger"
-export type PermissionAction = "view" | "manage" | "edit" | "delete"

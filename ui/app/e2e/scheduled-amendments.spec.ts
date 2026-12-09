@@ -43,7 +43,7 @@ const CATALOG = [
 ]
 
 async function mockBillingAPIs(page: Page, opts: MockOpts = {}) {
-  const periodEnd = opts.periodEnd ?? "2027-01-01T00:00:00Z"
+  const periodEnd = opts.periodEnd ?? "2099-01-01T00:00:00Z"
 
   // Wildcard fallback to prevent "Unable to connect"
   await page.route("**/v1/**", async (route) => {
@@ -268,7 +268,7 @@ test("addon decrease schedules for renewal, then Undo clears it", async ({
   await mockBillingAPIs(page, {
     status: "active",
     addons: [{ addon_id: "extra-seat", name: "Extra Seat", quantity: 3 }],
-    periodEnd: "2027-01-01T00:00:00Z",
+    periodEnd: "2099-01-01T00:00:00Z",
   })
   await loginAsTestAccount(page)
 
@@ -322,7 +322,7 @@ test("scheduled plan downgrade shows a badge with the correct effective date, an
     status: "active",
     plan: "growth",
     scheduledPlan: "solo",
-    periodEnd: "2027-01-01T00:00:00Z",
+    periodEnd: "2099-01-01T00:00:00Z",
   })
   let undoCalled = false
   await page.route(
@@ -501,7 +501,7 @@ test("overage warning disappears after undoing the scheduled downgrade", async (
           cycle: "monthly",
           status: "active",
           currency: "USD",
-          period_end: "2027-01-01T00:00:00Z",
+          period_end: "2099-01-01T00:00:00Z",
           scheduled_plan: scheduledPlan,
           max_extendable_months: 24,
         },

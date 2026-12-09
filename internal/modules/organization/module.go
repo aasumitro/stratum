@@ -158,6 +158,7 @@ func (m *Module) GetOrganizationByID(ctx context.Context, organizationID string)
 	}
 	var s struct {
 		AllowedIPs []string `json:"allowed_ips"`
+		RequireMFA bool     `json:"require_mfa"`
 	}
 	if len(t.Settings) > 0 {
 		_ = json.Unmarshal(t.Settings, &s)
@@ -175,12 +176,13 @@ func (m *Module) GetOrganizationByID(ctx context.Context, organizationID string)
 		Locale:            t.Locale,
 		CountryCode:       t.CountryCode,
 		AllowedIPs:        s.AllowedIPs,
+		RequireMFA:        s.RequireMFA,
 	}, nil
 }
 
-// GetMemberRole implements contracts.OrganizationReader.
-func (m *Module) GetMemberRole(ctx context.Context, organizationID, authSub string) (string, error) {
-	return m.svc.getMemberRole(ctx, organizationID, authSub)
+// GetMemberAccess implements contracts.OrganizationReader.
+func (m *Module) GetMemberAccess(ctx context.Context, organizationID, authSub string) (contracts.Access, error) {
+	return m.svc.getMemberAccess(ctx, organizationID, authSub)
 }
 
 // ListMemberAuthSubs implements contracts.OrganizationReader.
@@ -216,7 +218,9 @@ func (m *Module) ListMembershipsForExport(ctx context.Context, authSub string) (
 	}
 	out := make([]contracts.OrgMembershipInfo, len(views))
 	for i, v := range views {
-		out[i] = contracts.OrgMembershipInfo{ID: v.ID, Slug: v.Slug, Name: v.Name, Role: v.Role, JoinedAt: v.JoinedAt}
+		out[i] = contracts.OrgMembershipInfo{
+			ID: v.ID, Slug: v.Slug, Name: v.Name, Role: v.Role, JoinedAt: v.JoinedAt, CustomRoles: v.CustomRoles,
+		}
 	}
 	return out, nil
 }
@@ -284,13 +288,13 @@ func (m *Module) SweepRetention(ctx context.Context, deliveryDays, deletedOrgDay
 //	POST   /invitations/decline     — deletes the invitation, notifies the original inviter in-app
 //	POST   /invitations/request-new — notifies the original inviter, not the requester
 //
-// mfaGate is applied to organization deletion and ownership transfer — an
-// aal2-only gate for users who have MFA enabled, see
-// contracts.UserReader.IsMFAEnabled.
+// deps.MFA guards organization deletion, ownership transfer, suspension and
+// every custom role write — an aal2-only gate for users who have MFA enabled,
+// see contracts.UserReader.IsMFAEnabled.
 func (m *Module) Register(r *gin.RouterGroup, deps httpserver.RouteDeps) {
 	h := &handler{svc: m.svc, pool: m.pool, cacheInval: m.cacheInval, countryResolver: m.countryResolver}
-	ownerOnly := middleware.RequireRole(contracts.RoleOwner)
-	adminUp := middleware.RequireRole(contracts.RoleOwner, contracts.RoleAdmin)
+	need := func(c contracts.Capability) gin.HandlerFunc { return middleware.RequireCapability(c, "") }
+	needOnWebhook := func(c contracts.Capability) gin.HandlerFunc { return middleware.RequireCapability(c, "webhookID") }
 
 	ws := r.Group("/organizations")
 	ws.Use(deps.Auth)
@@ -312,47 +316,59 @@ func (m *Module) Register(r *gin.RouterGroup, deps httpserver.RouteDeps) {
 		}
 		{
 			scoped.GET("", h.getOrganization)
-			scoped.PATCH("", ownerOnly, h.updateOrganization)
-			scoped.DELETE("", ownerOnly, deps.MFA, h.deleteOrganization)
+			scoped.PATCH("", need(contracts.CapSettingsGeneralEdit), h.updateOrganization)
+			scoped.DELETE("", need(contracts.CapSettingsDangerDelete), deps.MFA, h.deleteOrganization)
 			scoped.DELETE("/leave", h.leaveOrganization)
-			scoped.POST("/transfer", ownerOnly, deps.MFA, h.transferOwnership)
-			scoped.PATCH("/settings", ownerOnly, h.updateSettings)
-			scoped.POST("/suspend", ownerOnly, deps.MFA, h.suspendOrganization)
-			scoped.POST("/unsuspend", ownerOnly, deps.MFA, h.unsuspendOrganization)
+			scoped.POST("/transfer", need(contracts.CapSettingsDangerTransfer), deps.MFA, h.transferOwnership)
+			scoped.PATCH("/settings", need(contracts.CapSettingsGeneralEdit), need(contracts.CapSettingsSecurityEdit), h.updateSettings)
+			scoped.POST("/suspend", need(contracts.CapSettingsDangerSuspend), deps.MFA, h.suspendOrganization)
+			scoped.POST("/unsuspend", need(contracts.CapSettingsDangerSuspend), deps.MFA, h.unsuspendOrganization)
 
-			scoped.POST("/invite-code", ownerOnly, h.regenerateInviteCode)
-			scoped.PATCH("/invite-code", ownerOnly, h.toggleInviteCode)
+			scoped.POST("/invite-code", need(contracts.CapInvitationsManageCode), h.regenerateInviteCode)
+			scoped.PATCH("/invite-code", need(contracts.CapInvitationsManageCode), h.toggleInviteCode)
 
+			manageMembers := need(contracts.CapMembersManage)
 			scoped.GET("/members", h.listMembers)
-			scoped.POST("/members", adminUp, h.addMember)
-			scoped.POST("/members/import", adminUp, h.importMembers)
-			scoped.DELETE("/members/:authSub", adminUp, h.removeMember)
-			scoped.PATCH("/members/:authSub/role", adminUp, h.updateMemberRole)
-			scoped.POST("/members/:authSub/suspend", adminUp, h.suspendMember)
-			scoped.POST("/members/:authSub/reinstate", adminUp, h.reinstateMember)
+			scoped.POST("/members", manageMembers, h.addMember)
+			scoped.POST("/members/import", manageMembers, h.importMembers)
+			scoped.DELETE("/members/:authSub", manageMembers, h.removeMember)
+			scoped.PATCH("/members/:authSub/role", manageMembers, h.updateMemberRole)
+			scoped.POST("/members/:authSub/suspend", manageMembers, h.suspendMember)
+			scoped.POST("/members/:authSub/reinstate", manageMembers, h.reinstateMember)
 
-			scoped.GET("/audit-log", adminUp, h.auditLog)
-			scoped.GET("/audit-log/export", adminUp, h.exportAuditLog)
+			scoped.GET("/audit-log", need(contracts.CapAuditLogView), h.auditLog)
+			scoped.GET("/audit-log/export", need(contracts.CapAuditLogView), h.exportAuditLog)
 
-			scoped.GET("/invitations", adminUp, h.listInvitations)
-			scoped.POST("/invitations", adminUp, h.createInvitation)
-			scoped.DELETE("/invitations/:invitationID", adminUp, h.revokeInvitation)
+			scoped.GET("/invitations", need(contracts.CapInvitationsView), h.listInvitations)
+			scoped.POST("/invitations", need(contracts.CapInvitationsManage), h.createInvitation)
+			scoped.DELETE("/invitations/:invitationID", need(contracts.CapInvitationsManage), h.revokeInvitation)
 
+			manageRoles := need(contracts.CapRolesManage)
+			scoped.GET("/roles", manageRoles, h.listRoles)
+			scoped.POST("/roles", manageRoles, deps.MFA, h.createRole)
+			scoped.PATCH("/roles/:roleID", manageRoles, deps.MFA, h.updateRole)
+			scoped.DELETE("/roles/:roleID", manageRoles, deps.MFA, h.deleteRole)
+			scoped.POST("/roles/:roleID/grants", manageRoles, deps.MFA, h.grantRole)
+			scoped.DELETE("/roles/:roleID/grants/:grantID", manageRoles, deps.MFA, h.revokeGrant)
+
+			// Each webhook route checks its own capability: a custom role may hold it on one
+			// endpoint only. The list checks in its handler, which shows such a member only the
+			// endpoints they hold it on.
 			webhooks := scoped.Group("/webhooks")
-			webhooks.Use(ownerOnly)
 			{
-				webhooks.POST("", h.createWebhook)
+				manageWebhook := needOnWebhook(contracts.CapWebhooksManage)
+				webhooks.POST("", need(contracts.CapWebhooksManage), h.createWebhook)
 				webhooks.GET("", h.listWebhooks)
-				webhooks.PATCH("/:webhookID", h.updateWebhook)
-				webhooks.DELETE("/:webhookID", h.deleteWebhook)
-				webhooks.POST("/:webhookID/rotate-secret", h.rotateWebhookSecret)
-				webhooks.POST("/:webhookID/test-event", h.sendWebhookTestEvent)
-				webhooks.GET("/:webhookID/deliveries", h.listWebhookDeliveries)
-				webhooks.POST("/:webhookID/deliveries/:deliveryID/retry", h.retryWebhookDelivery)
-				webhooks.POST("/:webhookID/deliveries/retry-failed", h.retryAllFailedWebhookDeliveries)
+				webhooks.PATCH("/:webhookID", manageWebhook, h.updateWebhook)
+				webhooks.DELETE("/:webhookID", manageWebhook, h.deleteWebhook)
+				webhooks.POST("/:webhookID/rotate-secret", manageWebhook, h.rotateWebhookSecret)
+				webhooks.POST("/:webhookID/test-event", manageWebhook, h.sendWebhookTestEvent)
+				webhooks.GET("/:webhookID/deliveries", needOnWebhook(contracts.CapWebhooksView), h.listWebhookDeliveries)
+				webhooks.POST("/:webhookID/deliveries/:deliveryID/retry", manageWebhook, h.retryWebhookDelivery)
+				webhooks.POST("/:webhookID/deliveries/retry-failed", manageWebhook, h.retryAllFailedWebhookDeliveries)
 			}
 
-			scoped.POST("/logo", adminUp, h.uploadLogo)
+			scoped.POST("/logo", need(contracts.CapSettingsGeneralUploadLogo), h.uploadLogo)
 		}
 	}
 

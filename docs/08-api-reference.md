@@ -28,7 +28,9 @@ While an organization's first invoice is unpaid, its routes refuse writes with `
 
 **Audit log** `/:id/audit-log`: `GET` (filters: `actor`/`action`/`resource`/`from`/`to`) · `GET /export` (CSV).
 
-**Webhooks** `/:id/webhooks`: `POST` (Growth+, optional `subscribed_events`) · `GET` (each row has a `health` object) · `PATCH /:wid` · `DELETE /:wid` · `POST /:wid/rotate-secret` · `POST /:wid/test-event` · `GET /:wid/deliveries` (filters) · `POST /:wid/deliveries/:did/retry` · `POST /:wid/deliveries/retry-failed`.
+**Roles** `/:id/roles` (owner only; writes need MFA): `GET` (custom roles with their grants, plus `grantable`, `webhook_capabilities` and `limit`) · `POST` · `PATCH /:roleID` · `DELETE /:roleID` (removes its grants) · `POST /:roleID/grants` (`auth_sub`, optional `webhook_endpoint_id`) · `DELETE /:roleID/grants/:grantID`. `GET /:id` returns the caller's `access` (built-in role, organization-wide capabilities, per-endpoint capabilities).
+
+**Webhooks** `/:id/webhooks`: `POST` (Growth+, optional `subscribed_events`; owner or an organization-wide `webhooks.manage` grant) · `GET` (each row has a `health` object; only the endpoints the caller may view) · `PATCH /:wid` · `DELETE /:wid` · `POST /:wid/rotate-secret` · `POST /:wid/test-event` · `GET /:wid/deliveries` (filters) · `POST /:wid/deliveries/:did/retry` · `POST /:wid/deliveries/retry-failed`. Each `/:wid` route accepts a `webhooks.view` (reads) or `webhooks.manage` (writes) grant on that endpoint.
 
 ## Billing — `/organizations/:id/billing`
 Every `GET` is member-visible; every mutation is owner-only.

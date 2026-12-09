@@ -10,6 +10,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/aasumitro/stratum/internal/contracts"
+	"github.com/aasumitro/stratum/internal/platform/audit"
 	"github.com/aasumitro/stratum/internal/platform/httpserver/middleware"
 	"github.com/aasumitro/stratum/internal/platform/httpserver/reqctx"
 	"github.com/aasumitro/stratum/internal/platform/httpserver/request"
@@ -29,8 +30,9 @@ import (
 // @Router       /organizations/{organizationID}/members [get]
 func (h *handler) listMembers(c *gin.Context) {
 	ws, _ := middleware.OrganizationFromContext(c)
+	access, _ := middleware.AccessFromContext(c)
 
-	members, err := h.svc.listMembers(c.Request.Context(), ws.ID)
+	members, err := h.svc.listMembers(c.Request.Context(), ws.ID, access.Can(contracts.CapMembersManage, ""))
 	if err != nil {
 		response.FromError(c, err)
 		return
@@ -94,6 +96,7 @@ func (h *handler) removeMember(c *gin.Context) {
 	c.Set("audit.action", "member.removed")
 
 	authSub := c.Param("authSub")
+	audit.SetBefore(c, map[string]any{auditAuthSub: authSub})
 	if authSub == subject {
 		response.Error("SELF_REMOVAL", "cannot remove yourself").JSON(c, http.StatusBadRequest)
 		return
@@ -107,7 +110,7 @@ func (h *handler) removeMember(c *gin.Context) {
 		response.FromError(c, err)
 		return
 	}
-	h.invalidateRole(c, ws.ID, authSub)
+	h.invalidateAccess(c, ws.ID, authSub)
 	c.Status(http.StatusNoContent)
 }
 
@@ -147,7 +150,7 @@ func (h *handler) updateMemberRole(c *gin.Context) {
 		response.FromError(c, err)
 		return
 	}
-	h.invalidateRole(c, ws.ID, authSub)
+	h.invalidateAccess(c, ws.ID, authSub)
 	c.Status(http.StatusNoContent)
 }
 
@@ -186,7 +189,7 @@ func (h *handler) suspendMember(c *gin.Context) {
 		response.FromError(c, err)
 		return
 	}
-	h.invalidateRole(c, ws.ID, authSub)
+	h.invalidateAccess(c, ws.ID, authSub)
 	c.Status(http.StatusNoContent)
 }
 
@@ -220,7 +223,7 @@ func (h *handler) reinstateMember(c *gin.Context) {
 		response.FromError(c, err)
 		return
 	}
-	h.invalidateRole(c, ws.ID, authSub)
+	h.invalidateAccess(c, ws.ID, authSub)
 	c.Status(http.StatusNoContent)
 }
 
@@ -231,7 +234,10 @@ func (h *handler) reinstateMember(c *gin.Context) {
 // @Security     BearerAuth
 // @Param        organizationID  path  string  true  "Organization ID"
 // @Success      204             "no content"
+// @Failure      422             {object}  response.Payload  "the owner cannot leave (OWNER_CANNOT_LEAVE)"
+// @Failure      404             {object}  response.Payload  "no membership to remove (MEMBER_NOT_FOUND)"
 // @Failure      401             {object}  response.Payload  "missing/invalid auth token"
+// @Failure      500             {object}  response.Payload  "ORGANIZATION_LEAVE_FAILED"
 // @Router       /organizations/{organizationID}/leave [delete]
 func (h *handler) leaveOrganization(c *gin.Context) {
 	ws, _ := middleware.OrganizationFromContext(c)
@@ -241,7 +247,7 @@ func (h *handler) leaveOrganization(c *gin.Context) {
 		response.FromError(c, err)
 		return
 	}
-	h.invalidateRole(c, ws.ID, subject)
+	h.invalidateAccess(c, ws.ID, subject)
 	c.Status(http.StatusNoContent)
 }
 
@@ -258,9 +264,11 @@ type transferOwnershipRequest struct {
 // @Param        organizationID  path  string                    true  "Organization ID"
 // @Param        body            body  transferOwnershipRequest  true  "New owner"
 // @Success      204             "no content"
-// @Failure      422             {object}  response.Payload  "validation failed"
+// @Failure      422             {object}  response.Payload  "missing auth_sub (VALIDATION_FAILED), malformed body (INVALID_REQUEST), target is not an active member (TRANSFER_TARGET_NOT_MEMBER) or already the owner (TRANSFER_TARGET_ALREADY_OWNER)"
+// @Failure      409             {object}  response.Payload  "the owner changed meanwhile (OWNERSHIP_CHANGED)"
 // @Failure      403             {object}  response.Payload  "owner role or MFA step-up required"
 // @Failure      401             {object}  response.Payload  "missing/invalid auth token"
+// @Failure      500             {object}  response.Payload  "OWNERSHIP_TRANSFER_FAILED"
 // @Router       /organizations/{organizationID}/transfer [post]
 func (h *handler) transferOwnership(c *gin.Context) {
 	ws, _ := middleware.OrganizationFromContext(c)
@@ -276,8 +284,8 @@ func (h *handler) transferOwnership(c *gin.Context) {
 		return
 	}
 	h.invalidateOrg(c, ws.ID)
-	h.invalidateRole(c, ws.ID, subject)
-	h.invalidateRole(c, ws.ID, req.AuthSub)
+	h.invalidateAccess(c, ws.ID, subject)
+	h.invalidateAccess(c, ws.ID, req.AuthSub)
 	c.Status(http.StatusNoContent)
 }
 
