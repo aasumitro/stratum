@@ -6,6 +6,35 @@ versioning follows [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-12
+
+Security and dependency updates: two Go vulnerability fixes, OpenTelemetry 1.48, and the web, Studio frontend and CI
+updates Dependabot proposed. No API or database change.
+
+### Security
+
+- API: `golang.org/x/net` 0.64.0 (with `golang.org/x/crypto` 0.60.0) fixes GO-2026-7051, excessive CPU use in IDNA
+  processing in `net/http`, which `govulncheck` reports against 0.63.0.
+- CI builds with the newest Go 1.27 patch release (`check-latest` on every `setup-go`), not the runner's cached
+  1.27.4. Go 1.27.5 fixes GO-2026-7052, excessive CPU use in `net/http/httputil`'s ReverseProxy when forwarding many
+  trailers. Build with Go 1.27.5 or later.
+
+### Changed
+
+- API: OpenTelemetry Go 1.48.0 (every `go.opentelemetry.io/otel` module, including the OTLP exporters, so all stay on
+  one release), `otlploggrpc` 0.24.0 and `otelslog` 0.21.1.
+- Web: React and React DOM 19.3.1, `@supabase/supabase-js` 2.120, `axios` 1.22, `vite` 8.4.1 and `eslint` 10.16.
+- Studio frontend: `@tanstack/react-query` 5.108.4, `@tanstack/react-router` 1.170.46, `shadcn` 4.24.1,
+  `@vitejs/plugin-react` 6.3.1 and `vite` 8.4.1.
+- CI: `anchore/sbom-action` 0.24.4.
+
+### Fixed
+
+- Docs: the operations runbook no longer names an unroutable routing key as a cause of abandoned outbox rows. The
+  broker returns such a message but still confirms it, so the row is marked published, logged only as a `WARN`
+  "publish returned as unroutable" line in the worker. A broker unreachable for about 6 hours does exhaust a row's
+  20 attempts.
+
 ## [0.7.0] - 2026-12-09
 
 Custom roles with grants on the whole organization or on one webhook endpoint, require-MFA per organization, recorded

@@ -16,9 +16,13 @@ import (
 const batchSize = 100
 
 // maxAttempts is the ceiling on outbox row delivery attempts: claimUnpublished
-// excludes rows at or beyond this count, so a row that can never publish (a
-// malformed payload, a permanently-unroutable key) stops competing for claim
-// slots against every other due row instead of stalling the relay.
+// excludes rows at or beyond this count, so a row that can never publish (one
+// addressed to an exchange nobody declares) stops competing for claim slots
+// against every other due row instead of stalling the relay. With
+// recordFailure's backoff, 20 attempts span about 6 hours, so a broker outage
+// longer than that exhausts rows too. An unroutable routing key is not a
+// failure here: the broker returns the message but still confirms it, so the
+// publish succeeds and the row is marked published.
 const maxAttempts = 20
 
 // Relay delivers due, unpublished messaging.outbox rows to the broker. One
