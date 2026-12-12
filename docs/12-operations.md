@@ -173,13 +173,13 @@ CONCURRENTLY`. If a build fails (a lock timeout, a cancelled session), Postgres 
 ```sql
 SELECT count(*) FROM messaging.outbox WHERE published_at IS NULL AND attempts < 20 AND (not_before <= now() OR attempts > 0) AND created_at < now() - interval '5 minutes';
 ```
-A nonzero result means the relay is stuck (worker process down or wedged) or the broker is unreachable — these events are durably queued and will deliver once the relay recovers. Check the worker process is running and can reach RabbitMQ; `attempts`/`last_error` on the oldest unpublished rows show the last failure the relay recorded for them.
+A nonzero result means the relay is stuck (worker process down or wedged) or the broker is unreachable — these events are durably queued and will deliver once the relay recovers. While the broker is unreachable every attempt still counts: a row that keeps failing for about 6 hours uses up its 20 attempts and moves to the abandoned case below. Check the worker process is running and can reach RabbitMQ; `attempts`/`last_error` on the oldest unpublished rows show the last failure the relay recorded for them.
 
 *Events abandoned, manual replay required* — rows that exhausted every retry:
 ```sql
 SELECT count(*) FROM messaging.outbox WHERE published_at IS NULL AND attempts >= 20;
 ```
-A nonzero result here means these events were **not** delivered and never will be without operator action — the relay gave up on them (a malformed payload, a permanently-unroutable key), logged each one at `ERROR` (`"outbox: row exhausted, ABANDONED — will never be delivered"`), and moved on. Nothing is queued for later delivery. Inspect `last_error` on the affected rows, fix the underlying cause, then replay:
+A nonzero result here means these events were **not** delivered and never will be without operator action — the relay gave up on them (an exchange that does not exist, or a broker unreachable through all 20 attempts), logged each one at `ERROR` (`"outbox: row exhausted, ABANDONED — will never be delivered"`), and moved on. Nothing is queued for later delivery. Inspect `last_error` on the affected rows, fix the underlying cause, then replay. An unroutable routing key (no queue bound to it) never lands here: the broker returns the message but still confirms it, so the row is marked published and the only trace is a `WARN` `"publish returned as unroutable"` line in the worker log.
 ```sql
 UPDATE messaging.outbox SET attempts = 0, not_before = now() WHERE id = ANY(:ids);
 ```

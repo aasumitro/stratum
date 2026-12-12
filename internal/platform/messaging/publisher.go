@@ -211,8 +211,9 @@ func (p *Publisher) reopenWithBackoff(dead *amqp.Channel) {
 }
 
 // publish is the shared send-and-confirm implementation. It always publishes
-// with mandatory=true so the broker returns an unroutable message (logged by
-// openChannel's NotifyReturn listener) rather than silently confirming it.
+// with mandatory=true so the broker returns an unroutable message, which
+// openChannel's NotifyReturn listener logs. The broker still confirms that
+// message, so publish reports success for it.
 func (p *Publisher) publish(ctx context.Context, exchange, routingKey string, msg amqp.Publishing) error {
 	// Carry the producer's trace context in message headers so the consumer
 	// (see consumer.go's handleDelivery) can continue the same trace instead
