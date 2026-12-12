@@ -6,6 +6,20 @@ versioning follows [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Security
+
+- API: `golang.org/x/net` 0.64.0 (with `golang.org/x/crypto` 0.60.0) fixes GO-2026-7051, excessive CPU use in IDNA
+  processing in `net/http`, which `govulncheck` reports against 0.63.0.
+
+### Changed
+
+- API: OpenTelemetry Go 1.48.0 (every `go.opentelemetry.io/otel` module, including the OTLP exporters, so all stay on
+  one release), `otlploggrpc` 0.24.0 and `otelslog` 0.21.1.
+- Web: React and React DOM 19.3.1, `@supabase/supabase-js` 2.120, `axios` 1.22, `vite` 8.4.1 and `eslint` 10.16.
+- Studio frontend: `@tanstack/react-query` 5.108.4, `@tanstack/react-router` 1.170.46, `shadcn` 4.24.1,
+  `@vitejs/plugin-react` 6.3.1 and `vite` 8.4.1.
+- CI: `anchore/sbom-action` 0.24.4.
+
 ## [0.7.0] - 2026-12-09
 
 Custom roles with grants on the whole organization or on one webhook endpoint, require-MFA per organization, recorded
