@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 // Pure tests for computeDunningBanners: an expired or cancelled subscription
 // with an open subscription/activation invoice gets the "pay the open
 // invoice" banner (billing-layout.tsx attaches the Pay → anchor to its id);

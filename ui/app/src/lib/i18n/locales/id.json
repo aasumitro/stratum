@@ -1509,6 +1509,7 @@
       "noChargeToday": "Tidak ada biaya hari ini.",
       "prorationExplainer": "Sisa nilai Anda dikonversi menjadi waktu: akhir periode baru {{newDate}} (sebelumnya {{oldDate}}).",
       "nextInvoiceTotalNote": "Ditagihkan pada faktur berikutnya.",
+      "previewUnavailable": "Gagal memuat pratinjau harga.",
       "discountLabel": "Diskon",
       "totalLabel": "Total",
       "voidsPendingInvoiceTitle": "Anda memiliki faktur yang belum dibayar.",

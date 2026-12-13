@@ -6,6 +6,19 @@ versioning follows [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Web: a billing query that fails with a server error or an outage no longer reads as "nothing here". The
+  Subscription, Usage, Invoices and Add-ons cards, the plan features and plan history summaries, and the plan history
+  sheet show the error with a Try again button. "No active subscription", "No invoices yet", "No usage data
+  available" and "No add-ons available" now appear only when the API says there is nothing (a 404 before the
+  subscription is provisioned), never during an outage. Data already loaded stays on screen when a refetch fails.
+- Web: a price preview that fails to load says so and offers Try again, where it showed a loading placeholder forever.
+  Upgrade, downgrade (when it applies now) and Activate now cannot be confirmed until the price has loaded, and the
+  Extend dialog shows the error in place of a total of 0 and cannot be continued or confirmed.
+- API: `GET /organizations/{id}/billing/addons` answers 200 with an empty list for an organization whose subscription
+  is not provisioned yet, like the plan history. It answered 500 `ADDONS_FETCH_FAILED`.
+
 ## [0.7.1] - 2026-12-12
 
 Security and dependency updates: two Go vulnerability fixes, OpenTelemetry 1.48, and the web, Studio frontend and CI

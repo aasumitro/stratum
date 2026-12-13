@@ -3,12 +3,15 @@ import { useTranslation } from "react-i18next"
 import { IconArrowRight } from "@tabler/icons-react"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
+import { ErrorState } from "@/components/shared/error-state"
 import {
   useBillingFeatures,
   useOrgPlansCatalog,
   useFeatures,
   useBillingSubscription,
 } from "@/features/billing/hooks"
+import { isQueryUnavailable } from "@/features/billing/utils"
+import { parseApiError } from "@/lib/api/error"
 import { PlanFeaturesSheet, type TierGroup } from "./plan-features-sheet"
 
 interface Props {
@@ -18,11 +21,16 @@ interface Props {
 export function FeaturesSection({ organizationId }: Props) {
   const { t } = useTranslation()
   const [showSheet, setShowSheet] = useState(false)
-  const { data: featData, isLoading: featLoading } =
-    useBillingFeatures(organizationId)
+  const featQuery = useBillingFeatures(organizationId)
+  const plansQuery = useOrgPlansCatalog(organizationId)
+  const catalogQuery = useFeatures()
+  const { data: featData, isLoading: featLoading } = featQuery
   const { data: subData } = useBillingSubscription(organizationId)
-  const { data: plansData } = useOrgPlansCatalog(organizationId)
-  const { data: catalogData } = useFeatures()
+  const { data: plansData } = plansQuery
+  const { data: catalogData } = catalogQuery
+  const unavailable = [featQuery, catalogQuery, plansQuery].filter(
+    isQueryUnavailable
+  )
 
   const entitlements = featData?.data ?? []
   const grantedIds = new Set(entitlements.map((e) => e.feature_id))
@@ -62,6 +70,24 @@ export function FeaturesSection({ organizationId }: Props) {
         <Skeleton className="h-4 w-24" />
         <Skeleton className="h-6 w-20" />
         <Skeleton className="mt-2 h-4 w-24" />
+      </div>
+    )
+  }
+
+  if (unavailable.length) {
+    return (
+      <div className="space-y-1">
+        <p className="text-sm font-medium text-muted-foreground">
+          {t("billing.features.title")}
+        </p>
+        <ErrorState
+          message={parseApiError(
+            unavailable[0].error,
+            t("errors.stateDefaultMessage")
+          )}
+          onRetry={() => unavailable.forEach((q) => void q.refetch())}
+          retrying={unavailable.some((q) => q.isFetching)}
+        />
       </div>
     )
   }

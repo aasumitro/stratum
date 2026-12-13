@@ -1509,6 +1509,7 @@
       "noChargeToday": "No charge today.",
       "prorationExplainer": "Your remaining value converts to time: new period end {{newDate}} (was {{oldDate}}).",
       "nextInvoiceTotalNote": "Billed on your next invoice.",
+      "previewUnavailable": "Couldn't load the price preview.",
       "discountLabel": "Discount",
       "totalLabel": "Total",
       "voidsPendingInvoiceTitle": "You have an unpaid invoice.",

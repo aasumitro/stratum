@@ -15,6 +15,7 @@ import {
   useInvoicePreview,
 } from "@/features/billing/hooks"
 import { InvoicePreviewNote } from "./invoice-preview-note"
+import { isQueryUnavailable } from "@/features/billing/utils"
 import { formatMoney } from "@/lib/format"
 import type { Invoice } from "@/types/billing"
 
@@ -46,12 +47,14 @@ export function ActivateTrialDialog({ organizationId }: Props) {
 
   const { mutate: activateNow, isPending: activating } =
     useActivateTrialNow(organizationId)
-  const { data: previewData, isFetching: previewLoading } = useInvoicePreview(
+  const previewQuery = useInvoicePreview(
     organizationId,
     undefined,
     undefined,
     open && step === "review"
   )
+  const { data: previewData, isFetching: previewLoading } = previewQuery
+  const previewUnavailable = isQueryUnavailable(previewQuery)
   const preview = previewData?.data
 
   function handleClose(v: boolean) {
@@ -142,7 +145,12 @@ export function ActivateTrialDialog({ organizationId }: Props) {
               </DialogDescription>
             </DialogHeader>
 
-            <InvoicePreviewNote preview={preview} loading={previewLoading} />
+            <InvoicePreviewNote
+              preview={preview}
+              loading={previewLoading}
+              unavailable={previewUnavailable}
+              onRetry={() => void previewQuery.refetch()}
+            />
 
             <DialogFooter>
               <Button
@@ -154,7 +162,7 @@ export function ActivateTrialDialog({ organizationId }: Props) {
               </Button>
               <Button
                 onClick={handleConfirm}
-                disabled={activating || previewLoading}
+                disabled={activating || previewLoading || previewUnavailable}
               >
                 {activating && (
                   <IconLoader2

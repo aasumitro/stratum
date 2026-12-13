@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest"
 import {
   computeAmendmentDiff,
@@ -5,8 +6,10 @@ import {
   processingInvoiceIds,
   paymentInProgress,
   latePaymentOnItsWay,
+  isQueryUnavailable,
   type AmendmentDiff,
 } from "./utils"
+import { ApiError, SERVER_ERROR } from "@/lib/api/error"
 import type { AttachedAddon } from "@/types/billing"
 
 function makeAttached(overrides: Partial<AttachedAddon> = {}): AttachedAddon {
@@ -157,5 +160,39 @@ describe("latePaymentOnItsWay", () => {
     expect(
       latePaymentOnItsWay([{ id: "ext", kind: "extension" }], processing)
     ).toBe(false)
+  })
+})
+
+describe("isQueryUnavailable", () => {
+  const failed = (error: unknown, data?: unknown) => ({
+    isError: true,
+    error,
+    data,
+  })
+  const httpError = (status: number) => new ApiError({}, status)
+
+  it("is false for a query not in error", () => {
+    expect(
+      isQueryUnavailable({ isError: false, error: null, data: undefined })
+    ).toBe(false)
+  })
+
+  it("is true for a server error with nothing loaded", () => {
+    expect(isQueryUnavailable(failed(httpError(500)))).toBe(true)
+  })
+
+  it("is false for a server error with cached data", () => {
+    expect(isQueryUnavailable(failed(httpError(500), { data: [] }))).toBe(false)
+  })
+
+  it("is false for a refusal", () => {
+    expect(isQueryUnavailable(failed(httpError(404)))).toBe(false)
+    expect(isQueryUnavailable(failed(httpError(403)))).toBe(false)
+  })
+
+  it("is true for a connection error", () => {
+    expect(isQueryUnavailable(failed(new Error(SERVER_ERROR.CONNECTION)))).toBe(
+      true
+    )
   })
 })

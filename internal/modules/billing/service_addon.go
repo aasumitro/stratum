@@ -595,6 +595,11 @@ func (s *service) undoScheduledAddonQuantityChange(
 func (s *service) listAddons(ctx context.Context, organizationID string) ([]attachedAddonRecord, error) {
 	sub, err := s.repo.findSubscriptionBySubject(ctx, s.querier(ctx), subjectTypeOrganization, organizationID)
 	if err != nil {
+		// The worker provisions the subscription after organization.created,
+		// so a new organization has none for a while: nothing is attached yet.
+		if errors.Is(err, pgx.ErrNoRows) {
+			return []attachedAddonRecord{}, nil
+		}
 		return nil, apperr.Internal("ADDONS_FETCH_FAILED", "failed to list addons", err)
 	}
 	addons, err := s.repo.listAttachedAddonsWithPricing(ctx, s.querier(ctx), sub.ID)

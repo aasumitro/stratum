@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useOrgPlansCatalog, useInvoicePreview } from "@/features/billing/hooks"
 import { usePermissions } from "@/hooks/use-permissions"
-import { formatPrice } from "@/features/billing/utils"
+import { formatPrice, isQueryUnavailable } from "@/features/billing/utils"
 import type { BillingCycle, SubscriptionStatus } from "@/types/billing"
 import { cn } from "@/lib/ui"
 import { InvoicePreviewNote } from "./invoice-preview-note"
@@ -91,12 +91,13 @@ export function PlanSelector({
 
   const [showDowngradeWizard, setShowDowngradeWizard] = useState(false)
   const [showUpgradeWizard, setShowUpgradeWizard] = useState(false)
-  const { data: previewData, isFetching: previewLoading } = useInvoicePreview(
+  const previewQuery = useInvoicePreview(
     organizationId,
     selectedPlan,
     cycle,
     open && isChanging && selectedPlan !== "custom"
   )
+  const { data: previewData, isFetching: previewLoading } = previewQuery
   const preview = previewData?.data
 
   function reset() {
@@ -280,6 +281,8 @@ export function PlanSelector({
               currentPeriodEnd={currentPeriodEnd}
               planName={selected?.name ?? selectedPlan}
               hasPendingInvoice={hasPendingInvoice}
+              unavailable={isQueryUnavailable(previewQuery)}
+              onRetry={() => void previewQuery.refetch()}
             />
           ))}
 

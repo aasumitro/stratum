@@ -1,3 +1,4 @@
+import { isRefusal } from "@/lib/api/error"
 import type {
   AttachedAddon,
   BillingCycle,
@@ -159,4 +160,16 @@ export function latePaymentOnItsWay(
   processing: Set<string>
 ): boolean {
   return invoices.some((i) => isPeriodBackingInvoice(i) && processing.has(i.id))
+}
+
+// A query that failed in a way that says nothing about the data (an outage, a
+// server error), with nothing cached to show. A refusal (401/403/404) keeps
+// meaning "nothing here": the API answers an organization with no subscription
+// yet with a 404.
+export function isQueryUnavailable(q: {
+  isError: boolean
+  error: unknown
+  data: unknown
+}): boolean {
+  return q.isError && q.data === undefined && !isRefusal(q.error)
 }

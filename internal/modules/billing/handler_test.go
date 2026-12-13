@@ -4,6 +4,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -494,5 +495,32 @@ func TestBillingRoutes_OwnerAllowed(t *testing.T) {
 				t.Errorf("owner should not get 403 on %s %s", tc.method, tc.path)
 			}
 		})
+	}
+}
+
+// An organization the worker has not provisioned yet has no subscription. Its
+// add-on list is empty, not a server error, the same as its history.
+func TestIntegration_ListAddons_NoSubscription(t *testing.T) {
+	pool := testPoolBilling(t)
+	const (
+		user  = "integ_billing_addons_nosub_user"
+		orgID = "00000000-0000-0000-0000-000000000ad0"
+	)
+	setupBillingTest(t, pool, orgID)
+
+	w := httptest.NewRecorder()
+	billing.NewModuleEngine(pool, user, orgID).ServeHTTP(w,
+		httpserver.JSONTestRequest(http.MethodGet, billingURL(orgID)+"/addons", ""))
+	if w.Code != http.StatusOK {
+		t.Fatalf("want 200, got %d: %s", w.Code, w.Body)
+	}
+	var resp struct {
+		Data []json.RawMessage `json:"data"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if resp.Data == nil || len(resp.Data) != 0 {
+		t.Errorf("want an empty data array, got %s", w.Body)
 	}
 }

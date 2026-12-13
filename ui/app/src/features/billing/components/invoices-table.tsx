@@ -10,6 +10,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
+import { ErrorState } from "@/components/shared/error-state"
 import { SearchBar } from "@/components/shared/search-bar"
 import { PdfButton } from "@/features/billing/components/pdf-button"
 import { PreviewButton } from "@/features/billing/components/preview-button"
@@ -21,11 +22,13 @@ import {
   usePayments,
 } from "@/features/billing/hooks"
 import {
+  isQueryUnavailable,
   latePaymentOnItsWay,
   paymentInProgress,
   processingInvoiceIds,
 } from "@/features/billing/utils"
 import { usePermissions } from "@/hooks/use-permissions"
+import { parseApiError } from "@/lib/api/error"
 import { formatMoney } from "@/lib/format"
 import { cn } from "@/lib/ui"
 
@@ -63,10 +66,12 @@ export function InvoicesTable({ organizationId }: Props) {
   const [statusFilter, setStatusFilter] = useState("all")
   const [search, setSearch] = useState("")
   const [expandedId, setExpandedId] = useState<string | null>(null)
-  const { data, isLoading } = useInvoices(organizationId, isOwner)
-  const { data: linksData, isLoading: linksLoading } =
-    usePaymentLinks(organizationId)
-  const { data: paymentsData } = usePayments(organizationId)
+  const invoicesQuery = useInvoices(organizationId, isOwner)
+  const linksQuery = usePaymentLinks(organizationId)
+  const paymentsQuery = usePayments(organizationId)
+  const { data, isLoading } = invoicesQuery
+  const { data: linksData, isLoading: linksLoading } = linksQuery
+  const { data: paymentsData } = paymentsQuery
   const allPayments = paymentsData?.data ?? []
   const paymentsByInvoice = new Map<string, typeof allPayments>()
   for (const p of allPayments) {
@@ -96,8 +101,14 @@ export function InvoicesTable({ organizationId }: Props) {
   // subscription until it settles. On an ended subscription so does the payment
   // of the renewal its end closed (it brings the subscription back itself), which
   // in practice blocks the Resume invoice.
-  const { data: subData, isLoading: subLoading } =
-    useBillingSubscription(organizationId)
+  const subQuery = useBillingSubscription(organizationId)
+  const { data: subData, isLoading: subLoading } = subQuery
+  const unavailable = [
+    invoicesQuery,
+    linksQuery,
+    paymentsQuery,
+    subQuery,
+  ].filter(isQueryUnavailable)
   const ended =
     subData?.data?.status === "expired" || subData?.data?.status === "cancelled"
   const processing = processingInvoiceIds(linksData?.data ?? [])
@@ -156,6 +167,15 @@ export function InvoicesTable({ organizationId }: Props) {
               <Skeleton key={i} className="h-16 w-full" />
             ))}
           </div>
+        ) : unavailable.length ? (
+          <ErrorState
+            message={parseApiError(
+              unavailable[0].error,
+              t("errors.stateDefaultMessage")
+            )}
+            onRetry={() => unavailable.forEach((q) => void q.refetch())}
+            retrying={unavailable.some((q) => q.isFetching)}
+          />
         ) : !allInvoices.length ? (
           <p className="text-sm text-muted-foreground">
             {t("billing.invoices.noInvoices")}

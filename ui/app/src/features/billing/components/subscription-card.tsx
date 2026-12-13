@@ -4,11 +4,14 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Separator } from "@/components/ui/separator"
 import { Skeleton } from "@/components/ui/skeleton"
+import { ErrorState } from "@/components/shared/error-state"
 import {
   useBillingSubscription,
   useUndoScheduledCancellation,
 } from "@/features/billing/hooks"
+import { isQueryUnavailable } from "@/features/billing/utils"
 import { usePermissions } from "@/hooks/use-permissions"
+import { parseApiError } from "@/lib/api/error"
 import { PlanSelector } from "./plan-selector"
 import { SubscriptionStatusBanner } from "./subscription-status-banner"
 import { SubscriptionDetailsGrid } from "./subscription-details-grid"
@@ -53,7 +56,8 @@ export function SubscriptionCard({ organizationId }: Props) {
   const { t } = useTranslation()
   const [showSelector, setShowSelector] = useState(false)
 
-  const { data: subData, isLoading } = useBillingSubscription(organizationId)
+  const subQuery = useBillingSubscription(organizationId)
+  const { data: subData, isLoading } = subQuery
   const { isOwner, hasPendingInvoice } = usePermissions()
 
   const sub = subData?.data
@@ -71,6 +75,26 @@ export function SubscriptionCard({ organizationId }: Props) {
           {[48, 40, 36].map((w) => (
             <Skeleton key={w} className="h-4" style={{ width: w * 4 }} />
           ))}
+        </CardContent>
+      </Card>
+    )
+  }
+
+  if (isQueryUnavailable(subQuery)) {
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle>{t("billing.subscription.title")}</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <ErrorState
+            message={parseApiError(
+              subQuery.error,
+              t("errors.stateDefaultMessage")
+            )}
+            onRetry={() => void subQuery.refetch()}
+            retrying={subQuery.isFetching}
+          />
         </CardContent>
       </Card>
     )
