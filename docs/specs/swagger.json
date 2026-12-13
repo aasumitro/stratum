@@ -3576,7 +3576,7 @@
                         "BearerAuth": []
                     }
                 ],
-                "description": "Same catalog as GET /references/plans, but prices are scoped to the\nsubscription's own already-fixed currency instead of the caller's GeoIP-resolved\none — correct for an existing subscription, which never changes currency.",
+                "description": "Same catalog as GET /references/plans, but prices are scoped to the\nsubscription's own already-fixed currency instead of the caller's GeoIP-resolved\none — correct for an existing subscription, which never changes currency.\nWhen the organization is on a plan retired from sale, that plan is listed too,\nwith active false, so its screens can price it; it is never offered for a change.",
                 "produces": [
                     "application/json"
                 ],

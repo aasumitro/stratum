@@ -3607,6 +3607,8 @@ paths:
         Same catalog as GET /references/plans, but prices are scoped to the
         subscription's own already-fixed currency instead of the caller's GeoIP-resolved
         one — correct for an existing subscription, which never changes currency.
+        When the organization is on a plan retired from sale, that plan is listed too,
+        with active false, so its screens can price it; it is never offered for a change.
       parameters:
       - description: Organization ID
         in: path
