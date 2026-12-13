@@ -25,7 +25,7 @@ export function SubscriptionHistorySection({ organizationId, isOwner }: Props) {
   const [showSheet, setShowSheet] = useState(false)
   const historyQuery = useBillingHistory(organizationId, isOwner)
   const addonsQuery = useOrgAddonsCatalog(organizationId, isOwner)
-  const { data, isLoading } = historyQuery
+  const { data, isPending: isLoading } = historyQuery
   const { data: addonsData } = addonsQuery
   const unavailable = [historyQuery, addonsQuery].filter(isQueryUnavailable)
 

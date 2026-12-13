@@ -14,10 +14,25 @@ versioning follows [SemVer](https://semver.org/).
   available" and "No add-ons available" now appear only when the API says there is nothing (a 404 before the
   subscription is provisioned), never during an outage. Data already loaded stays on screen when a refetch fails.
 - Web: a price preview that fails to load says so and offers Try again, where it showed a loading placeholder forever.
-  Upgrade, downgrade (when it applies now) and Activate now cannot be confirmed until the price has loaded, and the
-  Extend dialog shows the error in place of a total of 0 and cannot be continued or confirmed.
+  Upgrade, downgrade (when it applies now) and Activate now cannot be confirmed until the price is on screen, also
+  when the browser is offline. The Extend dialog shows the error in place of a total of 0, and cannot be continued
+  or confirmed until its prices have loaded.
+- Web: billing data retries a connection error or a 502/503/504 up to three times before showing the error, like the
+  rest of the app. A 500 or a 4xx still shows at once.
 - API: `GET /organizations/{id}/billing/addons` answers 200 with an empty list for an organization whose subscription
   is not provisioned yet, like the plan history. It answered 500 `ADDONS_FETCH_FAILED`.
+- Web: the Change plan dialog shows the error and Try again when the plan list fails to load, where it showed an empty
+  list. Billing cards opened while offline wait for the connection instead of saying there is no subscription, no
+  invoices or no add-ons.
+- API: a subscription on a plan retired from sale keeps working, as documented: its renewal is issued at that plan's
+  price, its limits, features and API rate limit apply (member invites, webhooks, the Features card), and it can be
+  extended, change add-ons, activate its trial or move to a plan on sale. Each of these failed with the plan not found
+  (or fell back to the default rate limit). The plan catalog lists the organization's own retired plan, marked
+  inactive, so Extend prices it instead of showing 0. A retired plan still cannot be chosen.
+- Web: moving off a retired plan to a lower plan in the Change plan dialog goes through the downgrade, also in grace.
+  It opened the upgrade, which the API refused.
+- Studio: Change plan can move an organization off a retired plan. It refused, since billing could not price a change
+  from it.
 
 ## [0.7.1] - 2026-12-12
 

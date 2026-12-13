@@ -108,7 +108,7 @@ func (s *service) getInvoicePDFData(
 	if err != nil {
 		return nil, nil, nil, nil, fmt.Errorf("billing.getInvoicePDFData: find subscription: %w", err)
 	}
-	planInfo, err = s.planCatalog(ctx, sub.Plan)
+	planInfo, err = s.subscribedPlanCatalog(ctx, sub.Plan)
 	if err != nil {
 		return nil, nil, nil, nil, fmt.Errorf("billing.getInvoicePDFData: plan catalog: %w", err)
 	}
@@ -461,7 +461,14 @@ func (s *service) composePreview(
 	if targetCycle == "" {
 		targetCycle = sub.Cycle
 	}
-	planInfo, err := s.planCatalog(ctx, targetPlan)
+	// The plan and cycle the subscription already has are priced even when the
+	// plan is retired from sale (activating a trial, the pending changes); any
+	// other target is a new choice and must be on sale.
+	lookup := s.planCatalog
+	if targetPlan == sub.Plan && targetCycle == sub.Cycle {
+		lookup = s.subscribedPlanCatalog
+	}
+	planInfo, err := lookup(ctx, targetPlan)
 	if err != nil {
 		return nil, nil, ErrUnknownPlan
 	}
@@ -495,7 +502,7 @@ func (s *service) composePreview(
 		return preview, overage, nil
 	}
 
-	oldPlanInfo, err := s.planCatalog(ctx, sub.Plan)
+	oldPlanInfo, err := s.subscribedPlanCatalog(ctx, sub.Plan)
 	if err != nil {
 		return preview, nil, nil
 	}
@@ -676,7 +683,7 @@ func (s *service) futurePricing(
 	if sub.ScheduledCycle != nil {
 		cycle = *sub.ScheduledCycle
 	}
-	if planInfo, err = s.planCatalog(ctx, plan); err != nil {
+	if planInfo, err = s.subscribedPlanCatalog(ctx, plan); err != nil {
 		return nil, "", nil, fmt.Errorf("billing.futurePricing: %w", err)
 	}
 	scheduled, err := s.repo.listScheduledAddonChanges(ctx, q, sub.ID)

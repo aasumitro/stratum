@@ -432,8 +432,7 @@ export function DowngradeWizard({
               variant={appliesNow ? "destructive" : "default"}
               onClick={handleConfirm}
               disabled={
-                downgrading ||
-                (appliesNow && (previewLoading || previewUnavailable))
+                downgrading || (appliesNow && (previewLoading || !preview))
               }
             >
               {downgrading && (
@@ -609,7 +608,7 @@ export function DowngradeWizard({
           </Button>
           <Button
             onClick={handleContinueFromPreview}
-            disabled={previewLoading || (appliesNow && previewUnavailable)}
+            disabled={appliesNow && (previewLoading || !preview)}
           >
             {t("common.continue")}
           </Button>

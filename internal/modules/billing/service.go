@@ -234,6 +234,18 @@ func (s *service) planCatalog(ctx context.Context, id string) (*contracts.PlanIn
 	return planToInfo(p), nil
 }
 
+// subscribedPlanCatalog is planCatalog for a plan a subscription is already on,
+// or has scheduled: retiring a plan from sale stops new choices of it, while
+// the subscriptions on it keep renewing, pricing and enforcing its limits.
+// planCatalog stays the lookup for a plan being chosen.
+func (s *service) subscribedPlanCatalog(ctx context.Context, id string) (*contracts.PlanInfo, error) {
+	p, err := s.repo.findPlanAnyStatus(ctx, s.querier(ctx), id)
+	if err != nil {
+		return nil, fmt.Errorf("billing.subscribedPlanCatalog: %w", err)
+	}
+	return planToInfo(p), nil
+}
+
 func (s *service) plansCatalog(ctx context.Context) ([]contracts.PlanInfo, error) {
 	plans, err := s.listPlansRecords(ctx)
 	if err != nil {

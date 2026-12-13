@@ -353,7 +353,7 @@ func (s *service) extendSubscription(
 				ErrExtensionExceedsMaxDuration, maxAllowedEnd.Format(time.RFC3339))
 		}
 
-		planInfo, err := s.planCatalog(ctx, sub.Plan)
+		planInfo, err := s.subscribedPlanCatalog(ctx, sub.Plan)
 		if err != nil {
 			return ErrUnknownPlan
 		}
@@ -486,7 +486,7 @@ func (s *service) activateTrialNow(
 		if err := s.voidSuperseded(ctx, sub, invoiceKindSubscription); err != nil {
 			return err
 		}
-		planInfo, err := s.planCatalog(ctx, sub.Plan)
+		planInfo, err := s.subscribedPlanCatalog(ctx, sub.Plan)
 		if err != nil {
 			return err
 		}

@@ -24,7 +24,7 @@ export function FeaturesSection({ organizationId }: Props) {
   const featQuery = useBillingFeatures(organizationId)
   const plansQuery = useOrgPlansCatalog(organizationId)
   const catalogQuery = useFeatures()
-  const { data: featData, isLoading: featLoading } = featQuery
+  const { data: featData, isPending: featLoading } = featQuery
   const { data: subData } = useBillingSubscription(organizationId)
   const { data: plansData } = plansQuery
   const { data: catalogData } = catalogQuery

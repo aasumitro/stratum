@@ -57,7 +57,7 @@ export function SubscriptionCard({ organizationId }: Props) {
   const [showSelector, setShowSelector] = useState(false)
 
   const subQuery = useBillingSubscription(organizationId)
-  const { data: subData, isLoading } = subQuery
+  const { data: subData, isPending: isLoading } = subQuery
   const { isOwner, hasPendingInvoice } = usePermissions()
 
   const sub = subData?.data

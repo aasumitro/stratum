@@ -69,8 +69,8 @@ export function InvoicesTable({ organizationId }: Props) {
   const invoicesQuery = useInvoices(organizationId, isOwner)
   const linksQuery = usePaymentLinks(organizationId)
   const paymentsQuery = usePayments(organizationId)
-  const { data, isLoading } = invoicesQuery
-  const { data: linksData, isLoading: linksLoading } = linksQuery
+  const { data, isPending: isLoading } = invoicesQuery
+  const { data: linksData, isPending: linksLoading } = linksQuery
   const { data: paymentsData } = paymentsQuery
   const allPayments = paymentsData?.data ?? []
   const paymentsByInvoice = new Map<string, typeof allPayments>()
@@ -102,7 +102,7 @@ export function InvoicesTable({ organizationId }: Props) {
   // of the renewal its end closed (it brings the subscription back itself), which
   // in practice blocks the Resume invoice.
   const subQuery = useBillingSubscription(organizationId)
-  const { data: subData, isLoading: subLoading } = subQuery
+  const { data: subData, isPending: subLoading } = subQuery
   const unavailable = [
     invoicesQuery,
     linksQuery,

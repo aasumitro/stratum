@@ -96,6 +96,9 @@ func (stubOrgCatalogReader) GetPlanByID(_ context.Context, id string) (*contract
 	}
 	return nil, errors.New("plan not found")
 }
+func (r stubOrgCatalogReader) GetSubscribedPlanByID(ctx context.Context, id string) (*contracts.PlanInfo, error) {
+	return r.GetPlanByID(ctx, id)
+}
 func (stubOrgCatalogReader) ListPlans(_ context.Context) ([]contracts.PlanInfo, error) {
 	return nil, nil
 }

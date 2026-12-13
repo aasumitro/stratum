@@ -257,8 +257,10 @@ func SupportActivateSubscription(ctx context.Context, pool *pgxpool.Pool, organi
 //
 // The worker cannot answer back: a change it refuses is only logged there. So
 // the refusals that depend on state Studio can read are checked here first,
-// with billing's own rules: both plans must be active (billing prices the
-// change from each), a cancelled subscription is resumed by its owner first,
+// with billing's own rules: the target plan must be active (an organization
+// on a retired plan can still be moved off it, since billing prices the plan
+// it is on whatever its status), a cancelled subscription is resumed by its
+// owner first,
 // a scheduled downgrade whose renewal is already paid cannot be replaced
 // until it applies, and nothing pending is voided and reissued while a
 // customer's payment of it is processing. A change of state between this read
@@ -277,22 +279,18 @@ func SupportChangePlan(ctx context.Context, pool *pgxpool.Pool, organizationID, 
 	}
 
 	var (
-		subscriptionID, status, currentPlan string
-		currentPlanActive                   bool
-		scheduledFrom                       *time.Time
-		scheduleLocked                      bool
+		subscriptionID, status string
+		scheduledFrom          *time.Time
+		scheduleLocked         bool
 	)
 	err = pool.QueryRow(ctx, `
 		SELECT s.id::text,
 		       s.status,
-		       s.plan,
-		       p.active,
 		       s.scheduled_effective_at,
 		       COALESCE(s.period_end > s.scheduled_effective_at, false) AS schedule_locked
 		FROM billing.subscriptions s
-		JOIN billing.plans p ON p.id = s.plan
 		WHERE s.subject_id = $1
-	`, organizationID).Scan(&subscriptionID, &status, &currentPlan, &currentPlanActive, &scheduledFrom, &scheduleLocked)
+	`, organizationID).Scan(&subscriptionID, &status, &scheduledFrom, &scheduleLocked)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return fmt.Errorf("no subscription found for organization %s", organizationID)
 	}
@@ -304,8 +302,6 @@ func SupportChangePlan(ctx context.Context, pool *pgxpool.Pool, organizationID, 
 		return fmt.Errorf("query.SupportChangePlan: %w", err)
 	}
 	switch {
-	case !currentPlanActive:
-		return fmt.Errorf("the organization's current plan %q is not active; billing cannot price a change from it", currentPlan)
 	case status == "cancelled":
 		return fmt.Errorf("the subscription is cancelled; the owner resumes it before its plan can change")
 	case scheduleLocked && scheduledFrom != nil:

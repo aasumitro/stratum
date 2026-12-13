@@ -105,7 +105,7 @@ func (s *service) downgradeInTx(
 	// Validate it is actually a downgrade
 	alreadyOnTarget := sub.Plan == plan && sub.Cycle == cycle
 	if !alreadyOnTarget {
-		oldPlanInfo, err := s.planCatalog(ctx, sub.Plan)
+		oldPlanInfo, err := s.subscribedPlanCatalog(ctx, sub.Plan)
 		if err != nil {
 			return nil, "", -1, fmt.Errorf(
 				"billing.downgradeSubscription: %w: current plan", ErrUnknownPlan)
@@ -289,7 +289,7 @@ func (s *service) resolveFutureOveragePreview(ctx context.Context, sub *subscrip
 	if sub.ScheduledPlan != nil {
 		futurePlan = *sub.ScheduledPlan
 	}
-	planInfo, err := s.planCatalog(ctx, futurePlan)
+	planInfo, err := s.subscribedPlanCatalog(ctx, futurePlan)
 	if err != nil {
 		return nil, fmt.Errorf("billing.resolveFutureOveragePreview: %w", err)
 	}

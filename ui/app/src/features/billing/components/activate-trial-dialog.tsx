@@ -162,7 +162,7 @@ export function ActivateTrialDialog({ organizationId }: Props) {
               </Button>
               <Button
                 onClick={handleConfirm}
-                disabled={activating || previewLoading || previewUnavailable}
+                disabled={activating || previewLoading || !preview}
               >
                 {activating && (
                   <IconLoader2

@@ -284,9 +284,7 @@ export function UpgradeWizard({
             </Button>
             <Button
               onClick={handleConfirm}
-              disabled={
-                changing || previewLoading || previewUnavailable || !termsAgreed
-              }
+              disabled={changing || previewLoading || !preview || !termsAgreed}
             >
               {changing && (
                 <IconLoader2

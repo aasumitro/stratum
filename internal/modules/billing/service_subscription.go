@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -389,6 +390,16 @@ func (s *service) listPlansCatalog(ctx context.Context, organizationID string) (
 	if err != nil {
 		return nil, apperr.Internal("PLANS_CATALOG_FETCH_FAILED", "failed to list plans catalog", err)
 	}
+	// A plan retired from sale is not listed, except to the organization still
+	// on it: its own screens price and describe it. Active stays false, so no
+	// picker offers it.
+	if !slices.ContainsFunc(plans, func(p contracts.PlanInfo) bool { return p.ID == sub.Plan }) {
+		own, err := s.subscribedPlanCatalog(ctx, sub.Plan)
+		if err != nil {
+			return nil, apperr.Internal("PLANS_CATALOG_FETCH_FAILED", "failed to list plans catalog", err)
+		}
+		plans = append(plans, *own)
+	}
 	for i := range plans {
 		plans[i].Prices = scopeCatalogPrices(plans[i].Prices, sub.Currency)
 	}
@@ -425,7 +436,7 @@ func (s *service) changePlanForOwner(
 		if !newPlan.SelfServe(sub.Currency, cycle) {
 			return "", nil, apperr.Validation(planNotSelfServeCode, planNotSelfServeMsg)
 		}
-		if current, err := s.planCatalog(ctx, sub.Plan); err == nil && newPlan.SortOrder < current.SortOrder {
+		if current, err := s.subscribedPlanCatalog(ctx, sub.Plan); err == nil && newPlan.SortOrder < current.SortOrder {
 			return "", nil, apperr.Validation("PLAN_CHANGE_IS_DOWNGRADE", "a lower plan goes through the downgrade flow")
 		}
 	}
@@ -510,7 +521,7 @@ func (s *service) changePlanWithMetadata(
 		}
 	}
 
-	oldPlanInfo, err := s.planCatalog(ctx, sub.Plan)
+	oldPlanInfo, err := s.subscribedPlanCatalog(ctx, sub.Plan)
 	if err != nil {
 		return "", nil, fmt.Errorf("billing.changePlan: %w: current plan", ErrUnknownPlan)
 	}

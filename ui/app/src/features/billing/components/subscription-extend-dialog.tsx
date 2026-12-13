@@ -67,13 +67,14 @@ export function SubscriptionExtendDialog({
 
   const plansQuery = useOrgPlansCatalog(organizationId)
   const addonsQuery = useAttachedAddons(organizationId)
-  const { data: plansData, isLoading: plansLoading } = plansQuery
+  const { data: plansData } = plansQuery
   const { data: addonsData } = addonsQuery
   // Without the plan catalog the prices below read 0; without the attached
-  // add-ons the total leaves them out. Neither may be confirmed.
+  // add-ons the total leaves them out. Nothing is priced, continued or
+  // confirmed until both are here, whether they are loading, failed, refused
+  // or paused offline.
   const unavailable = [plansQuery, addonsQuery].filter(isQueryUnavailable)
-  const pricesPending =
-    plansLoading || addonsQuery.isLoading || unavailable.length > 0
+  const pricesPending = !plansData || !addonsData
   const { mutate: extend, isPending: extending } =
     useExtendSubscription(organizationId)
 
@@ -309,7 +310,7 @@ export function SubscriptionExtendDialog({
               />
             ) : (
               <div className="flex flex-col gap-1.5 rounded-lg border p-3 text-sm">
-                {plansLoading ? (
+                {pricesPending ? (
                   <Skeleton className="h-6 w-full" />
                 ) : mode === "annual" ? (
                   <div className="flex items-center justify-between">
@@ -354,7 +355,7 @@ export function SubscriptionExtendDialog({
                   </>
                 )}
 
-                {!plansLoading &&
+                {!pricesPending &&
                   attachedAddons.map((addon) => {
                     const addonPrices = addon.prices[subscription.currency]
                     if (!addonPrices) return null
@@ -424,7 +425,7 @@ export function SubscriptionExtendDialog({
                     )
                   })}
 
-                {!plansLoading && (
+                {!pricesPending && (
                   <>
                     <div className="flex items-center justify-between border-t pt-1.5 font-medium">
                       <span>{t("billing.extend.subtotalLabel")}</span>
@@ -548,7 +549,7 @@ export function SubscriptionExtendDialog({
                     </Button>
                   </div>
 
-                  {!plansLoading && newPeriodEndMonths && (
+                  {!pricesPending && newPeriodEndMonths && (
                     <p className="text-xs text-muted-foreground">
                       {t("billing.extend.renewsOn", {
                         date: formatDate(newPeriodEndMonths),
@@ -599,6 +600,7 @@ export function SubscriptionExtendDialog({
                         variant="link"
                         size="sm"
                         className="h-auto self-start p-0 text-xs"
+                        disabled={pricesPending}
                         onClick={() => {
                           setMode("annual")
                           setStep("review")
@@ -631,7 +633,7 @@ export function SubscriptionExtendDialog({
                       <p className="text-sm text-muted-foreground">
                         {t("billing.extend.switchToAnnualDescription")}
                       </p>
-                      {newPeriodEndAnnual && (
+                      {!pricesPending && newPeriodEndAnnual && (
                         <p className="text-xs text-muted-foreground">
                           {t("billing.extend.renewsOn", {
                             date: formatDate(newPeriodEndAnnual),
@@ -664,6 +666,7 @@ export function SubscriptionExtendDialog({
                         type="button"
                         variant="outline"
                         className="self-start"
+                        disabled={pricesPending}
                         onClick={() => {
                           setMode("annual")
                           setStep("review")

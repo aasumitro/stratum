@@ -268,25 +268,35 @@ func (r *repository) listPlans(ctx context.Context, q db.Querier) ([]planRecord,
 	return out, nil
 }
 
+// findPlanByID finds a plan on sale; findPlanAnyStatus also finds one retired
+// from sale, which the subscriptions still on it keep using.
 func (r *repository) findPlanByID(ctx context.Context, q db.Querier, id string) (*planRecord, error) {
+	return r.findPlan(ctx, q, id, true)
+}
+
+func (r *repository) findPlanAnyStatus(ctx context.Context, q db.Querier, id string) (*planRecord, error) {
+	return r.findPlan(ctx, q, id, false)
+}
+
+func (r *repository) findPlan(ctx context.Context, q db.Querier, id string, onSaleOnly bool) (*planRecord, error) {
 	var p planRecord
 	var pricesJSON []byte
 	err := q.QueryRow(ctx, `
 		SELECT id, name, description, prices, sort_order, active, created_at, updated_at
 		FROM billing.plans
-		WHERE id = $1 AND active = true`, id,
+		WHERE id = $1 AND (active OR NOT $2)`, id, onSaleOnly,
 	).Scan(
 		&p.ID, &p.Name, &p.Description, &pricesJSON,
 		&p.SortOrder, &p.Active, &p.CreatedAt, &p.UpdatedAt,
 	)
 	if err != nil {
-		return nil, fmt.Errorf("billing.findPlanByID: %w", err)
+		return nil, fmt.Errorf("billing.findPlan: %w", err)
 	}
 	_ = json.Unmarshal(pricesJSON, &p.Prices)
 
 	limits, features, configValues, err := r.loadPlanFeatures(ctx, q, id)
 	if err != nil {
-		return nil, fmt.Errorf("billing.findPlanByID: %w", err)
+		return nil, fmt.Errorf("billing.findPlan: %w", err)
 	}
 	p.Limits = limits
 	p.Features = features

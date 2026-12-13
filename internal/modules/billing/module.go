@@ -68,6 +68,11 @@ func (m *Module) GetPlanByID(ctx context.Context, id string) (*contracts.PlanInf
 	return m.svc.planCatalog(ctx, id)
 }
 
+// GetSubscribedPlanByID implements contracts.CatalogReader.
+func (m *Module) GetSubscribedPlanByID(ctx context.Context, id string) (*contracts.PlanInfo, error) {
+	return m.svc.subscribedPlanCatalog(ctx, id)
+}
+
 // ListPlans implements contracts.CatalogReader.
 func (m *Module) ListPlans(ctx context.Context) ([]contracts.PlanInfo, error) {
 	return m.svc.plansCatalog(ctx)

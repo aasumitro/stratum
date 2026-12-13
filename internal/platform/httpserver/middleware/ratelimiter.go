@@ -66,7 +66,7 @@ func (rc RateLimitCatalog) resolvePlanRate(ctx context.Context, plan string) (ra
 		}
 	}
 
-	info, err := rc.Catalog.GetPlanByID(ctx, plan)
+	info, err := rc.Catalog.GetSubscribedPlanByID(ctx, plan)
 	if err != nil {
 		return 0, false
 	}

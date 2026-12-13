@@ -61,6 +61,7 @@ const organizationId = "org-1"
 function ok(data: unknown) {
   return {
     data: { data },
+    isPending: false,
     isLoading: false,
     isFetching: false,
     isError: false,
@@ -72,6 +73,7 @@ function ok(data: unknown) {
 function failed(error: unknown, data?: unknown) {
   return {
     data,
+    isPending: false,
     isLoading: false,
     isFetching: false,
     isError: true,
@@ -206,6 +208,26 @@ describe("billing cards on a failed query", () => {
   })
 })
 
+describe("billing cards on a query paused offline", () => {
+  // A query paused for lack of network, with nothing cached, is still pending
+  // but neither loading nor in error.
+  const paused = () => ({ ...ok(undefined), data: undefined, isPending: true })
+
+  it("SubscriptionCard waits instead of saying there is no subscription", () => {
+    queries.subscription = paused()
+    render(createElement(SubscriptionCard, { organizationId }))
+    expect(
+      screen.queryByText(i18n.t("billing.subscription.noSubscription"))
+    ).toBeNull()
+  })
+
+  it("InvoicesTable waits instead of saying there are no invoices", () => {
+    queries.invoices = paused()
+    render(createElement(InvoicesTable, { organizationId }))
+    expect(screen.queryByText(i18n.t("billing.invoices.noInvoices"))).toBeNull()
+  })
+})
+
 describe("price preview on a failed query", () => {
   it("InvoicePreviewNote offers a retry instead of a skeleton", () => {
     const onRetry = vi.fn()
@@ -235,6 +257,22 @@ describe("price preview on a failed query", () => {
     expect(
       screen.getByText(i18n.t("billing.plans.previewUnavailable"))
     ).toBeTruthy()
+    const confirm = Array.from(dialog.querySelectorAll("button")).find(
+      (b) => b.textContent === i18n.t("billing.trial.activateNow")
+    )
+    expect(confirm).toHaveProperty("disabled", true)
+  })
+})
+
+describe("ActivateTrialDialog without a price", () => {
+  it("cannot confirm while the preview is paused offline", async () => {
+    // A query paused for lack of network is neither loading nor in error.
+    queries.preview = { ...ok(undefined), data: undefined }
+    render(createElement(ActivateTrialDialog, { organizationId }))
+    fireEvent.click(
+      screen.getByRole("button", { name: i18n.t("billing.trial.activateNow") })
+    )
+    const dialog = await screen.findByRole("dialog")
     const confirm = Array.from(dialog.querySelectorAll("button")).find(
       (b) => b.textContent === i18n.t("billing.trial.activateNow")
     )
@@ -281,5 +319,15 @@ describe("SubscriptionExtendDialog", () => {
     const dialog = await open()
     expectErrorState()
     expect(continueButton(dialog)).toHaveProperty("disabled", true)
+  })
+
+  it("cannot continue or switch to annual while the add-ons are paused offline", async () => {
+    queries.attachedAddons = { ...ok(undefined), data: undefined }
+    const dialog = await open()
+    expect(continueButton(dialog)).toHaveProperty("disabled", true)
+    const switchToAnnual = Array.from(dialog.querySelectorAll("button")).find(
+      (b) => b.textContent === i18n.t("billing.extend.switchToAnnual")
+    )
+    expect(switchToAnnual).toHaveProperty("disabled", true)
   })
 })

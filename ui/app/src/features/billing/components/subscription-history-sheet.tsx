@@ -122,7 +122,7 @@ export function SubscriptionHistorySheet({
   const { t } = useTranslation()
   const historyQuery = useBillingHistory(organizationId)
   const addonsQuery = useOrgAddonsCatalog(organizationId)
-  const { data, isLoading } = historyQuery
+  const { data, isPending: isLoading } = historyQuery
   const { data: addonsData } = addonsQuery
   const unavailable = [historyQuery, addonsQuery].filter(isQueryUnavailable)
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE)

@@ -45,7 +45,16 @@ async function activate() {
 
 describe("ActivateTrialDialog success step", () => {
   beforeEach(() => {
-    vi.mocked(api.get).mockResolvedValue(payload(null))
+    // The only GET here is the price preview, which confirm waits for.
+    vi.mocked(api.get).mockResolvedValue(
+      payload({
+        plan: "solo",
+        cycle: "monthly",
+        currency: "USD",
+        plan_line_cents: 900,
+        total_cents: 900,
+      })
+    )
   })
 
   afterEach(() => {

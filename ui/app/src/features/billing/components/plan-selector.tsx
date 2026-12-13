@@ -10,6 +10,8 @@ import {
 } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
+import { ErrorState } from "@/components/shared/error-state"
+import { parseApiError } from "@/lib/api/error"
 import { useOrgPlansCatalog, useInvoicePreview } from "@/features/billing/hooks"
 import { usePermissions } from "@/hooks/use-permissions"
 import { formatPrice, isQueryUnavailable } from "@/features/billing/utils"
@@ -69,13 +71,16 @@ export function PlanSelector({
   const [selectedPlan, setSelectedPlan] = useState(currentPlan)
 
   const { hasPendingInvoice, hasBlockingInvoice } = usePermissions()
-  const { data, isLoading } = useOrgPlansCatalog(organizationId)
+  const plansQuery = useOrgPlansCatalog(organizationId)
+  const { data, isPending: isLoading } = plansQuery
 
   const plans = (data?.data ?? [])
     .filter((p) => p.active)
     .sort((a, b) => a.sort_order - b.sort_order)
   const selected = plans.find((p) => p.id === selectedPlan)
-  const current = plans.find((p) => p.id === currentPlan)
+  // The current plan may be retired from sale: it is not offered, but a move
+  // off it still compares against it (a lower plan is a downgrade).
+  const current = (data?.data ?? []).find((p) => p.id === currentPlan)
   // The API always scopes prices down to one, server-resolved currency —
   // read it back from the data itself for display, rather than the
   // `currency` prop, so this never depends on the two staying in sync.
@@ -202,6 +207,15 @@ export function PlanSelector({
               <Skeleton key={i} className="h-10 w-full" />
             ))}
           </div>
+        ) : isQueryUnavailable(plansQuery) ? (
+          <ErrorState
+            message={parseApiError(
+              plansQuery.error,
+              t("errors.stateDefaultMessage")
+            )}
+            onRetry={() => void plansQuery.refetch()}
+            retrying={plansQuery.isFetching}
+          />
         ) : (
           <div className="flex flex-col gap-1.5">
             {plans.map((plan) => {

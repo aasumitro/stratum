@@ -350,7 +350,7 @@ func (s *service) repriceAfterAddonChange(ctx context.Context, sub *subscription
 	if !pending[invoiceKindSubscription] {
 		return nil
 	}
-	planInfo, err := s.planCatalog(ctx, sub.Plan)
+	planInfo, err := s.subscribedPlanCatalog(ctx, sub.Plan)
 	if err != nil {
 		return fmt.Errorf("billing.repriceAfterAddonChange: %w", err)
 	}

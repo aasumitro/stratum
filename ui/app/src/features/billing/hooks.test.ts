@@ -6,19 +6,28 @@
 // existing test files are all plain .ts; renderHook doesn't need a visible
 // component, just a QueryClientProvider ancestor for useMutation to work).
 import { createElement, type ReactNode } from "react"
+import { AxiosError, type AxiosResponse } from "axios"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { cleanup, renderHook, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import "@/lib/i18n" // side-effect: initializes the global i18next instance useTranslation() reads
 
 vi.mock("@/lib/api/axios", () => ({
-  api: { post: vi.fn(), delete: vi.fn(), put: vi.fn(), patch: vi.fn() },
+  api: {
+    get: vi.fn(),
+    post: vi.fn(),
+    delete: vi.fn(),
+    put: vi.fn(),
+    patch: vi.fn(),
+  },
 }))
 
 import { api } from "@/lib/api/axios"
 import { queryKeys } from "@/lib/api/keys"
+import { shouldRetryQuery } from "@/lib/query"
 import {
   useAttachAddon,
+  useBillingSubscription,
   useCancelSubscription,
   useDetachAddon,
   useDowngradeSubscription,
@@ -51,6 +60,7 @@ let invalidateSpy: ReturnType<typeof vi.spyOn>
 beforeEach(() => {
   queryClient = new QueryClient()
   invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
+  vi.mocked(api.get).mockReset()
   vi.mocked(api.post).mockReset()
   vi.mocked(api.delete).mockReset()
 })
@@ -278,5 +288,30 @@ describe("useDetachAddon", () => {
         queryKeys.billing.preview(organizationId),
       ])
     )
+  })
+})
+
+describe("billing queries", () => {
+  it("retry an outage under the app's retry policy", async () => {
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { retry: shouldRetryQuery, retryDelay: 0 },
+      },
+    })
+    const outage = new AxiosError("unavailable", "ERR_BAD_RESPONSE")
+    outage.response = { status: 503, data: {} } as AxiosResponse
+    vi.mocked(api.get)
+      .mockRejectedValueOnce(outage)
+      .mockResolvedValueOnce(httpResponse({ plan: "solo" }))
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(QueryClientProvider, { client }, children)
+    const { result } = renderHook(
+      () => useBillingSubscription(organizationId),
+      {
+        wrapper,
+      }
+    )
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(api.get).toHaveBeenCalledTimes(2)
   })
 })

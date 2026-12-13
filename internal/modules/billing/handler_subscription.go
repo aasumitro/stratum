@@ -77,6 +77,8 @@ func (h *handler) getSubscription(c *gin.Context) {
 // @Description  Same catalog as GET /references/plans, but prices are scoped to the
 // @Description  subscription's own already-fixed currency instead of the caller's GeoIP-resolved
 // @Description  one — correct for an existing subscription, which never changes currency.
+// @Description  When the organization is on a plan retired from sale, that plan is listed too,
+// @Description  with active false, so its screens can price it; it is never offered for a change.
 // @Tags         billing
 // @Produce      json
 // @Security     BearerAuth

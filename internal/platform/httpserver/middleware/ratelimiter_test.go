@@ -26,8 +26,9 @@ import (
 )
 
 type stubRateCatalogReader struct {
-	plans map[string]contracts.PlanInfo
-	err   error
+	plans   map[string]contracts.PlanInfo
+	retired map[string]contracts.PlanInfo
+	err     error
 }
 
 func (s stubRateCatalogReader) GetPlanByID(_ context.Context, id string) (*contracts.PlanInfo, error) {
@@ -39,6 +40,12 @@ func (s stubRateCatalogReader) GetPlanByID(_ context.Context, id string) (*contr
 		return nil, errors.New("plan not found")
 	}
 	return &p, nil
+}
+func (s stubRateCatalogReader) GetSubscribedPlanByID(ctx context.Context, id string) (*contracts.PlanInfo, error) {
+	if p, ok := s.retired[id]; ok {
+		return &p, nil
+	}
+	return s.GetPlanByID(ctx, id)
 }
 func (s stubRateCatalogReader) ListPlans(_ context.Context) ([]contracts.PlanInfo, error) {
 	return nil, nil
@@ -76,6 +83,23 @@ func TestResolvePlanRate_ReadsCatalogConfigValue(t *testing.T) {
 	}
 	if rate != 600 {
 		t.Errorf("want rate=600, got %d", rate)
+	}
+}
+
+// An organization on a plan retired from sale keeps that plan's rate, not the
+// default: it is grandfathered like the rest of its plan.
+func TestResolvePlanRate_RetiredPlan_KeepsItsRate(t *testing.T) {
+	rc := RateLimitCatalog{
+		Catalog: stubRateCatalogReader{retired: map[string]contracts.PlanInfo{
+			"legacy": {ID: "legacy", ConfigValues: map[string]json.RawMessage{
+				"api_rate_limit": rawConfig(720),
+			}},
+		}},
+	}
+
+	rate, ok := rc.resolvePlanRate(t.Context(), "legacy")
+	if !ok || rate != 720 {
+		t.Errorf("retired plan: want rate=720 ok=true, got %d %v", rate, ok)
 	}
 }
 

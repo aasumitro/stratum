@@ -110,6 +110,10 @@ func (p *PlanInfo) SelfServe(currency, cycle string) bool {
 // without owning the billing schema.
 type CatalogReader interface {
 	GetPlanByID(ctx context.Context, id string) (*PlanInfo, error)
+	// GetSubscribedPlanByID is GetPlanByID for a plan an organization is
+	// already on: it also finds a plan retired from sale, which the
+	// subscriptions on it keep using. Never use it for a plan being chosen.
+	GetSubscribedPlanByID(ctx context.Context, id string) (*PlanInfo, error)
 	ListPlans(ctx context.Context) ([]PlanInfo, error)
 	ListFeatures(ctx context.Context) ([]FeatureInfo, error)
 	ListAddons(ctx context.Context) ([]AddonInfo, error)

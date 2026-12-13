@@ -38,7 +38,7 @@ export function UsageMeters({ organizationId }: Props) {
   const { t } = useTranslation()
   const entitlementsQuery = useBillingFeatures(organizationId)
   const usageQuery = useUsage(organizationId)
-  const { data: entitlementsData, isLoading: entitlementsLoading } =
+  const { data: entitlementsData, isPending: entitlementsLoading } =
     entitlementsQuery
   const { data: usageData } = usageQuery
   const unavailable = [entitlementsQuery, usageQuery].filter(isQueryUnavailable)

@@ -69,8 +69,8 @@ export function AddonsSection({ organizationId }: Props) {
   const catalogQuery = useOrgAddonsCatalog(organizationId)
   const attachedQuery = useAttachedAddons(organizationId)
   const subQuery = useBillingSubscription(organizationId)
-  const { data: catalogData, isLoading: catalogLoading } = catalogQuery
-  const { data: attachedData, isLoading: attachedLoading } = attachedQuery
+  const { data: catalogData, isPending: catalogLoading } = catalogQuery
+  const { data: attachedData, isPending: attachedLoading } = attachedQuery
   const { data: subData } = subQuery
   // Backs the pending-payment Pay button below — an addon row only carries
   // pending_invoice_id, not the invoice's own amount/currency PayButton needs.
@@ -81,7 +81,7 @@ export function AddonsSection({ organizationId }: Props) {
   )
   // While a payment of the subscription is on its way, no other is taken.
   const linksQuery = usePaymentLinks(organizationId)
-  const { data: linksData, isLoading: linksLoading } = linksQuery
+  const { data: linksData, isPending: linksLoading } = linksQuery
   const unavailable = [
     catalogQuery,
     attachedQuery,

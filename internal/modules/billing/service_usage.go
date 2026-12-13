@@ -128,7 +128,7 @@ func (s *service) checkUsageLimitTx(ctx context.Context, organizationID, metric 
 	if err != nil {
 		return 0, 0, fmt.Errorf("billing.checkUsageLimit: %w", err)
 	}
-	planInfo, err := s.planCatalog(ctx, sub.Plan)
+	planInfo, err := s.subscribedPlanCatalog(ctx, sub.Plan)
 	if err != nil {
 		return 0, 0, fmt.Errorf("billing.checkUsageLimit: %w", err)
 	}
@@ -181,7 +181,7 @@ func (s *service) checkFeatureAccessTx(ctx context.Context, organizationID, feat
 	if err != nil {
 		return fmt.Errorf("billing.checkFeatureAccess: %w", err)
 	}
-	planInfo, err := s.planCatalog(ctx, sub.Plan)
+	planInfo, err := s.subscribedPlanCatalog(ctx, sub.Plan)
 	if err != nil {
 		return fmt.Errorf("billing.checkFeatureAccess: %w", err)
 	}
@@ -228,7 +228,7 @@ func (s *service) resolveEntitlements(ctx context.Context, organizationID string
 	if err != nil {
 		return nil, err
 	}
-	planInfo, err := s.planCatalog(ctx, sub.Plan)
+	planInfo, err := s.subscribedPlanCatalog(ctx, sub.Plan)
 	if err != nil {
 		return nil, err
 	}
