@@ -1,11 +1,10 @@
 // Package outbox implements both sides of the transactional outbox pattern:
 // Enqueue/EnqueueDelayed write a row inside the caller's own transaction,
-// and the relay (see relay.go) later claims, delivers, and marks rows
-// published. Imports only db and messaging, matching platform's "never
-// imports modules or contracts" rule — callers (events.Enqueue, in
-// internal/contracts/events) construct and marshal the envelope themselves
-// and pass this package only primitives, never the Envelope type itself, to
-// keep that boundary intact.
+// and the Relay later claims, delivers, and marks rows published. Imports
+// only db and messaging, matching platform's "never imports modules or
+// contracts" rule — callers (events.Enqueue, in internal/contracts/events)
+// construct and marshal the envelope themselves and pass this package only
+// primitives, never the Envelope type itself, to keep that boundary intact.
 package outbox
 
 import (

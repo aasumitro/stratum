@@ -36,7 +36,7 @@ export function AppSidebar() {
       <SidebarHeader>
         {organizationId ? (
           // Static branding once inside an org — the breadcrumb instance
-          // (app-header.tsx) is the sole functional switcher here.
+          // (AppHeader) is the sole functional switcher here.
           <Link
             to="/organization/$organizationId/settings"
             params={{ organizationId }}

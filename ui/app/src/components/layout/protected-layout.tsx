@@ -29,9 +29,9 @@ export function ProtectedLayout() {
   const prefApplied = useRef(false)
 
   // Hydrate lang/theme from DB preferences on first mount only.
-  // Profile is already in cache from _protected.tsx beforeLoad — no extra fetch.
-  // Guard prevents re-running when i18n triggers a re-render (languageChanged event),
-  // which would read stale cache and revert a user-initiated language change.
+  // Profile is already in cache from the _protected route's beforeLoad — no extra
+  // fetch. Guard prevents re-running when i18n triggers a re-render (languageChanged
+  // event), which would read stale cache and revert a user-initiated language change.
   useEffect(() => {
     if (prefApplied.current) return
     prefApplied.current = true

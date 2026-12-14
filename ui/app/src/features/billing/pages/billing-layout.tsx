@@ -23,8 +23,8 @@ import { computeDunningBanners } from "@/features/billing/dunning-banners"
 // member shouldn't know billing exists at all, see PERMISSION_MATRIX);
 // mutations are further narrowed to owner-only (the API's own RBAC is what
 // actually enforces this). A caller without it who hits this route directly
-// by URL is redirected by organization-layout.tsx's effect. Until the role
-// and any grants are known this shows a placeholder, never the page.
+// by URL is redirected by OrganizationLayout's effect. Until the role and
+// any grants are known this shows a placeholder, never the page.
 export function BillingLayout() {
   const { t } = useTranslation()
   const { organizationId } = useParams({ strict: false }) as {

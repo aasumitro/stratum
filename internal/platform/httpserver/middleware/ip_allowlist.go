@@ -11,20 +11,15 @@ import (
 
 // NewIPAllowlistMiddleware restricts access to the route based on the
 // caller's IP, resolved via gin's Context.ClientIP(). ClientIP() is only
-// safe to trust once (*gin.Engine).SetTrustedProxies is configured to
-// match this service's actual deployment topology — see httpserver.New,
-// which wires it from config.TrustedProxies. Without that configuration,
-// gin still refuses to honor any forwarded-for header (ClientIP() falls
-// back to the raw TCP peer address), so this fails closed rather than
-// trusting a forgeable header by accident; with it configured correctly,
-// this correctly sees the real caller's IP through a load balancer/ingress
-// instead of always rejecting (or, worse, always seeing the proxy's own
-// IP and never matching a real allowlist entry).
+// safe to trust once (*gin.Engine).SetTrustedProxies matches the
+// deployment (httpserver.New wires it from config.TrustedProxies). Without
+// it, gin ignores forwarded-for headers and uses the TCP peer, so this fails
+// closed; with it, this sees the real caller behind a load balancer instead
+// of the proxy's own IP.
 //
-// An empty cidrs list allows all traffic — config validation
-// (config.RequireSecretsOutsideDev) refuses to boot outside
-// development with this route's allowlist unset, but this also logs a
-// warning so an empty list is never silently invisible in this file alone.
+// An empty cidrs list allows all traffic: config.RequireSecretsOutsideDev
+// refuses to boot outside development with it unset, and this also logs a
+// warning so an empty list is never silent.
 func NewIPAllowlistMiddleware(cidrs []string) (gin.HandlerFunc, error) {
 	if len(cidrs) == 0 {
 		slog.Warn("ip allowlist: empty CIDR list, allowing all traffic — must not run outside development")

@@ -28,16 +28,8 @@ import {
 } from "@/features/billing/proration"
 import { isQueryUnavailable } from "@/features/billing/utils"
 import { parseApiError } from "@/lib/api/error"
-import { formatMoney } from "@/lib/format"
+import { formatDate, formatMoney } from "@/lib/format"
 import type { Invoice, Subscription } from "@/types/billing"
-
-function formatDate(d: Date) {
-  return d.toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  })
-}
 
 function addMonths(from: string | undefined, months: number): Date | null {
   if (!from) return null

@@ -14,11 +14,11 @@ interface RouteTabsProps {
 }
 
 // Shared route-backed tab bar for the org module's sub-nav pages (Settings,
-// Billing, Members). Renders Link, not @/components/ui/tabs.tsx's Tabs —
-// that primitive is client-state controlled (Base UI value/onValueChange),
+// Billing, Members). Renders Link, not @/components/ui/tabs's Tabs — that
+// primitive is client-state controlled (Base UI value/onValueChange),
 // which would make every tab lose deep-linking/back-button support.
-// overflow-x-auto allows a long tab row to scroll
-// instead of wrapping to a second line on narrow viewports.
+// overflow-x-auto allows a long tab row to scroll instead of wrapping to a
+// second line on narrow viewports.
 export function RouteTabs({ base, tabs }: RouteTabsProps) {
   const { location } = useRouterState()
 

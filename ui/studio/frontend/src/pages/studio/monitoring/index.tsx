@@ -24,14 +24,8 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
-import { formatBytes } from "../components/table-utils"
-import {
-  formatLatency,
-  hasComponents,
-  INTERVALS,
-  statusStyle,
-  timeAgo,
-} from "./utils"
+import { formatBytes, timeAgo } from "../components/table-utils"
+import { formatLatency, hasComponents, INTERVALS, statusStyle } from "./utils"
 import { ComponentDots } from "./component-dots"
 import { StatsGrid } from "./stats-grid"
 import { Sparkline } from "./sparkline"

@@ -19,15 +19,7 @@ import type { BillingCycle, SubscriptionStatus } from "@/types/billing"
 import { cn } from "@/lib/ui"
 import { InvoicePreviewNote } from "./invoice-preview-note"
 import { downgradeAppliesNow } from "@/features/billing/scheduled-change"
-
-function formatDate(s?: string) {
-  if (!s) return "—"
-  return new Date(s).toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  })
-}
+import { formatDate } from "@/lib/format"
 
 // Only entered once the user picks a downgrade/upgrade target and hits
 // Continue — kept out of this dialog's chunk so opening the plan picker

@@ -2,7 +2,6 @@ import { useEffect, useState } from "react"
 import { useSearch } from "@tanstack/react-router"
 import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
-import type { ReactNode } from "react"
 import {
   IconInfoCircle,
   IconX,
@@ -29,16 +28,8 @@ import { humanizeAuditAction } from "@/features/organization/utils/humanize-audi
 import { initials, describeDevice } from "@/lib/format"
 import { cn } from "@/lib/ui"
 import type { AuditEvent } from "@/types/organization"
-import type { SettingsSearch } from "@/routes/_protected/organization/$organizationId/settings"
-
-function rangeToFrom(range: SettingsSearch["range"]): string | undefined {
-  if (range === "all") return undefined
-  const days = { "7d": 7, "30d": 30, "90d": 90 }[range ?? "7d"]
-  const d = new Date()
-  d.setDate(d.getDate() - days)
-  d.setHours(0, 0, 0, 0)
-  return d.toISOString()
-}
+import { rangeToFrom } from "@/features/organization/utils/audit-log-range"
+import { DetailField } from "@/features/organization/components/detail-field"
 
 // `metadata` comes back from the API as a base64-encoded JSON string (e.g.
 // "e30=" for "{}"), not a plain object — decode it before display, rather
@@ -56,26 +47,6 @@ function isEmptyPayload(value: unknown): boolean {
   return (
     value == null ||
     (typeof value === "object" && Object.keys(value).length === 0)
-  )
-}
-
-function DetailField({
-  icon: Icon,
-  label,
-  children,
-}: {
-  icon: typeof IconUser
-  label: string
-  children: ReactNode
-}) {
-  return (
-    <div className="flex gap-3">
-      <Icon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-      <div className="min-w-0 flex-1">
-        <p className="text-xs font-medium text-muted-foreground">{label}</p>
-        <div className="mt-0.5 text-sm">{children}</div>
-      </div>
-    </div>
   )
 }
 

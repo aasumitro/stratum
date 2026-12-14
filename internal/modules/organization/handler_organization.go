@@ -44,9 +44,8 @@ type createOrganizationAddonRequest struct {
 
 // resolveCountryCode derives the organization's billing country/currency
 // from the caller's real IP via GeoIP instead of trusting a client-supplied
-// value — country_code used to be a request field here, but a client could
-// simply declare a cheaper country/currency at signup with no exploit
-// tooling required. See internal/platform/geoip.
+// value. country_code is never a request field: a client could declare a
+// cheaper country/currency at signup. See internal/platform/geoip.
 func (h *handler) resolveCountryCode(c *gin.Context) string {
 	return h.countryResolver.Resolve(c.Request.Context(), c.ClientIP(), c.GetHeader(geoip.DebugCountryCodeHeader))
 }

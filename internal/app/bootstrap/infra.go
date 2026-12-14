@@ -2,8 +2,8 @@
 // worker binaries: shared infrastructure connections (Infra), each
 // binary's domain module wiring (APIModules/WorkerModules), and the
 // binary-specific serving surface (the HTTP router for API, the consumer
-// list for worker). internal/app/api.go and internal/app/worker.go stay
-// thin — infra -> modules -> serve -> shutdown.
+// list for worker). RunAPI and RunWorker stay thin — infra -> modules
+// -> serve -> shutdown.
 package bootstrap
 
 import (

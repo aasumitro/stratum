@@ -19,9 +19,9 @@ var _ EventPublisher = (*Publisher)(nil)
 // EventPublisher is the interface modules depend on to publish domain events.
 // The concrete implementation (Publisher below, backed by amqp091-go)
 // lives in this package; modules receive it through their constructor
-// (see module.go's New(...) pattern) rather than importing amqp091-go
-// directly. This is what keeps a module's publish call sites unchanged
-// if the underlying broker client ever changes.
+// (see each module's New) rather than importing amqp091-go directly.
+// This is what keeps a module's publish call sites unchanged if the
+// underlying broker client ever changes.
 type EventPublisher interface {
 	// Publish sends body to exchange with routingKey. body is expected to
 	// already be the serialized contracts/events.Envelope — this
@@ -37,11 +37,11 @@ type EventPublisher interface {
 // network blip between us and the broker could silently drop an event
 // with no error surfaced anywhere.
 //
-// One Publisher is shared process-wide (constructed once in main.go,
-// passed into every module) since AMQP channels handle concurrent
-// publishes safely as long as callers don't also Ack/Nack deliveries on
-// the same channel — and Publisher never does, consumers get their own
-// channel (see consumer.go).
+// One Publisher is shared process-wide (constructed once in
+// bootstrap.SetupInfra, passed into every module) since AMQP channels
+// handle concurrent publishes safely as long as callers don't also
+// Ack/Nack deliveries on the same channel — and Publisher never does,
+// consumers get their own channel (see Consumer).
 type Publisher struct {
 	conn   *Connection
 	logger *slog.Logger
@@ -216,8 +216,8 @@ func (p *Publisher) reopenWithBackoff(dead *amqp.Channel) {
 // message, so publish reports success for it.
 func (p *Publisher) publish(ctx context.Context, exchange, routingKey string, msg amqp.Publishing) error {
 	// Carry the producer's trace context in message headers so the consumer
-	// (see consumer.go's handleDelivery) can continue the same trace instead
-	// of starting a disconnected one.
+	// (see Consumer.handleDelivery) can continue the same trace instead of
+	// starting a disconnected one.
 	if msg.Headers == nil {
 		msg.Headers = amqp.Table{}
 	}
@@ -270,8 +270,8 @@ func (p *Publisher) Publish(ctx context.Context, exchange, routingKey string, bo
 }
 
 // Close closes the publisher's channel and waits for the watcher goroutines
-// to return. The underlying Connection is owned by main.go and closed
-// separately.
+// to return. The underlying Connection is owned by the caller of Setup
+// and closed separately.
 func (p *Publisher) Close() error {
 	p.mu.RLock()
 	ch := p.ch

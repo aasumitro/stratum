@@ -30,10 +30,6 @@ export class ApiError extends Error {
   }
 }
 
-export function isHTTPResponse<T>(obj: unknown): obj is HTTPResponse<T> {
-  return typeof obj === "object" && obj !== null && "status" in obj
-}
-
 export const SERVER_ERROR = {
   CONNECTION:
     "Unable to connect to the server. " +

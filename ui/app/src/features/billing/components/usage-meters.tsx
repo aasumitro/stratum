@@ -7,17 +7,10 @@ import { useUsage, useBillingFeatures } from "@/features/billing/hooks"
 import { isQueryUnavailable } from "@/features/billing/utils"
 import { parseApiError } from "@/lib/api/error"
 import { cn } from "@/lib/ui"
+import { formatDate } from "@/lib/format"
 
 const METRIC_ICON: Record<string, typeof IconUsers> = {
   members: IconUsers,
-}
-
-function formatDate(s: string) {
-  return new Date(s).toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  })
 }
 
 function formatMetricValue(value: number): string {

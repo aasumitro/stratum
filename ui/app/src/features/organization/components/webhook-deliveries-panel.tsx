@@ -1,4 +1,3 @@
-import type { ReactNode, ElementType } from "react"
 import { useState } from "react"
 import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
@@ -34,6 +33,7 @@ import {
   type WebhookDeliveryFilter,
 } from "@/features/organization/hooks/use-webhooks"
 import type { WebhookDelivery, WebhookEndpoint } from "@/types/organization"
+import { DetailField } from "@/features/organization/components/detail-field"
 
 const STATUSES = ["delivered", "failed", "pending"] as const
 
@@ -52,26 +52,6 @@ function buildCurl(
     `  -H 'X-Stratum-Signature: t=<unix_ts>,v1=<hmac_sha256>'`,
     `  -d '${body}'`,
   ].join(" \\\n")
-}
-
-function DetailField({
-  icon: Icon,
-  label,
-  children,
-}: {
-  icon: ElementType
-  label: string
-  children: ReactNode
-}) {
-  return (
-    <div className="flex gap-3">
-      <Icon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-      <div className="min-w-0 flex-1">
-        <p className="text-xs font-medium text-muted-foreground">{label}</p>
-        <div className="mt-0.5 text-sm">{children}</div>
-      </div>
-    </div>
-  )
 }
 
 interface Props {

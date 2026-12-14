@@ -246,7 +246,7 @@ func (r *repository) setPendingAddonIncrease(
 // a given invoice's payment — resolved by handleWebhook (by invoice ID) to
 // know which row to fold pending_quantity into once payment is confirmed.
 // Quantity/PendingQuantity carry the before/after values applyAddonIncreasePayment
-// needs for its subscription_history row (service_webhook.go).
+// needs for its subscription_history row.
 type pendingAddonIncrease struct {
 	SubscriptionID  string
 	AddonID         string

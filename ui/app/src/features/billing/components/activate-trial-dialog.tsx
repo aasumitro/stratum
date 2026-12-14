@@ -16,17 +16,8 @@ import {
 } from "@/features/billing/hooks"
 import { InvoicePreviewNote } from "./invoice-preview-note"
 import { isQueryUnavailable } from "@/features/billing/utils"
-import { formatMoney } from "@/lib/format"
+import { formatDate, formatMoney } from "@/lib/format"
 import type { Invoice } from "@/types/billing"
-
-function formatDate(s?: string) {
-  if (!s) return "—"
-  return new Date(s).toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  })
-}
 
 interface Props {
   organizationId: string
@@ -35,10 +26,10 @@ interface Props {
 type Step = "review" | "success"
 
 // Skipping the rest of a trial creates a real invoice for the current
-// plan's full period — it's charged on payment, not on click (see
-// activateTrialNow in service_subscription_billing.go) — so this needs the
-// same review-the-actual-amount + success pattern as Extend/Upgrade/
-// Downgrade, not a bare confirm dialog with no number in it.
+// plan's full period — it's charged on payment, not on click (see the
+// API's activateTrialNow) — so this needs the same
+// review-the-actual-amount + success pattern as Extend/Upgrade/Downgrade,
+// not a bare confirm dialog with no number in it.
 export function ActivateTrialDialog({ organizationId }: Props) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)

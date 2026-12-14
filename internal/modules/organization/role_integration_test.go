@@ -741,7 +741,7 @@ func TestIntegration_TransferOwnership_ClearsTheNewOwnersGrants(t *testing.T) {
 	}
 }
 
-// GET /organizations/:id carries the caller's access, which is all the web app checks.
+// A GET /organizations/:id carries the caller's access, which is all the web app checks.
 func TestIntegration_GetOrganization_CarriesTheCallersAccess(t *testing.T) {
 	pool := testPool(t)
 	f := newRoleFixture(t, pool)

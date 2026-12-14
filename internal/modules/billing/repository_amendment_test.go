@@ -22,7 +22,7 @@ import (
 // throwaway trigger functions to inject a mid-transaction failure — FORCE ROW LEVEL SECURITY needs
 // BYPASSRLS for the former, CREATE on the billing schema needs schema ownership for the latter.
 // TEST_DATABASE_URL (stratum_test, see deploy/postgres-init/02-test-role.sql) holds both, by
-// design rather than by container-superuser accident — see docs/09-testing.md.
+// design rather than by container-superuser accident.
 func testPoolAmendment(t *testing.T) *pgxpool.Pool {
 	t.Helper()
 	dsn := os.Getenv("TEST_DATABASE_URL")

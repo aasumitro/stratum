@@ -39,8 +39,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [isPasswordRecovery, setIsPasswordRecovery] = useState(false)
   // Tracks the last known email so we can toast when it actually flips —
   // only fires for a confirmation completed in this same browser tab; a link
-  // clicked on another device never reaches this listener. See email-section.tsx
-  // for the pending-state UI that covers the other case.
+  // clicked on another device never reaches this listener. See EmailSection for
+  // the pending-state UI that covers the other case.
   const lastEmailRef = useRef<string | null>(null)
   // useTranslation's `t` gets a new reference on every language change
   // (react-i18next recomputes it via i18n.getFixedT once i18n.language

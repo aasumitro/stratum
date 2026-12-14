@@ -9,11 +9,11 @@ import (
 )
 
 // Namespace wraps a shared *redis.Client with a fixed key prefix, so each
-// module's cache calls (see modules/billing/module.go's New(...), etc.)
-// can only ever read or write its own keys. This is what lets multiple
-// modules share one Redis instance without a naming collision turning
-// into a cross-module coupling bug — the same logical isolation we get
-// from Postgres schemas, applied to Redis.
+// module's cache calls (see billing.New) can only ever read or write
+// its own keys. This is what lets multiple modules share one Redis
+// instance without a naming collision turning into a cross-module
+// coupling bug — the same logical isolation we get from Postgres
+// schemas, applied to Redis.
 //
 // Namespace deliberately exposes a small surface (Get/Set/Delete/Exists)
 // rather than the full *redis.Client, so module code can't reach for

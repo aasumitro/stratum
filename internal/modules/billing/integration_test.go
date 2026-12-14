@@ -5217,7 +5217,7 @@ func TestIntegration_RedeemCoupon_HappyPath_DiscountAppliesOnNextInvoice(t *test
 		t.Fatalf("redeem: want 204, got %d: %s", w.Code, w.Body)
 	}
 
-	// GET /billing should now show the active coupon.
+	// A GET /billing should now show the active coupon.
 	w = httptest.NewRecorder()
 	e.ServeHTTP(w, httpserver.JSONTestRequest(http.MethodGet, billingURL(orgID), ""))
 	var subResp struct {
@@ -7857,8 +7857,8 @@ func TestIntegration_DowngradeSubscription_RealRLS_ActuallyRemovesMember(t *test
 	// The owner's own membership row — resolveDowngradeOverage's "never
 	// remove the owner" exclusion only has something to exclude if this
 	// exists; HandleOrganizationCreated above only provisions the billing
-	// subscription, not the organization-side membership row a real
-	// POST /organizations would create.
+	// subscription, not the organization-side membership row
+	// a real POST /organizations would create.
 	if _, err := pool.Exec(t.Context(), `INSERT INTO organization.memberships (organization_id, auth_sub, role, joined_at) VALUES ($1, $2, 'owner', now())`, wsID1, user); err != nil {
 		t.Fatalf("insert owner membership: %v", err)
 	}

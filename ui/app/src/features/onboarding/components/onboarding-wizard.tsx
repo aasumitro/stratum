@@ -103,9 +103,9 @@ export function OnboardingWizard({ initialStep }: { initialStep: 1 | 2 | 3 }) {
       </BrandPanel>
 
       <div className="flex flex-1 items-center justify-center bg-background p-6 lg:p-16">
-        {/* max-w moved into each step (step-profile.tsx / step-organization.tsx)
-            so CreateOrganizationForm's Review step — the only one that needs
-            a two-column layout — can be wider than the rest of onboarding. */}
+        {/* Each step sets its own max-w, so CreateOrganizationForm's Review
+            step (the only two-column one) can be wider than the rest of
+            onboarding. */}
         <div className="w-full">
           {step === 1 && <StepProfile onNext={() => setStep(2)} />}
           {step === 2 && <StepOrganization />}

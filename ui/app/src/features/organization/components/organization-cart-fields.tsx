@@ -22,7 +22,7 @@ interface Props {
  * shared between onboarding's Review step and the "create another
  * organization" sheet. Both write straight into the create form's
  * `addons`/`coupon_code` fields — sent in the same POST /organizations
- * request, not applied afterward (see use-organization-create-form.ts).
+ * request, not applied afterward (see useOrganizationCreateForm).
  */
 export function OrganizationCartFields({ formState }: Props) {
   const { t } = useTranslation()

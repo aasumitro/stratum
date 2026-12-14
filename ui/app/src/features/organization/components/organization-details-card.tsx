@@ -63,10 +63,8 @@ interface FormValues {
 }
 
 /**
- * Name/slug and locale/timezone in one card, one form, one Save — these
- * used to be two near-identical cards each with their own button, which
- * made no sense once they're visually one thing. Still two mutations under
- * the hood (`useUpdateOrganization` for name/slug,
+ * Name/slug and locale/timezone in one card, one form, one Save. Two
+ * mutations under the hood (`useUpdateOrganization` for name/slug,
  * `useUpdateOrganizationSettings` for timezone/locale — different backend
  * fields), fired together on submit; the slug-change confirm dialog still
  * gates the whole submit, not just its own field.

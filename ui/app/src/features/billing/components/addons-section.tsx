@@ -37,15 +37,7 @@ import {
   scheduledChangeDate,
   scheduledChangeLocked,
 } from "@/features/billing/scheduled-change"
-
-function formatDate(s?: string) {
-  if (!s) return "—"
-  return new Date(s).toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  })
-}
+import { formatDate } from "@/lib/format"
 
 interface Props {
   organizationId: string

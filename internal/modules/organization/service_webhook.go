@@ -53,8 +53,7 @@ var ErrWebhookURLNotAllowed = errors.New("organization: webhook url is not allow
 var ErrWebhookDeliveryMismatch = errors.New("organization: webhook delivery does not belong to this endpoint")
 
 // validateWebhookURL is a var so tests can relax it for httptest.Server
-// (loopback, http) stand-in receivers — see AllowLoopbackWebhooksForTest in
-// export_test.go.
+// (loopback, http) stand-in receivers — see AllowLoopbackWebhooksForTest.
 var validateWebhookURL = httpclient.ValidateOutboundURL
 
 func (s *service) createWebhookEndpoint(

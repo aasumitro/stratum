@@ -39,7 +39,7 @@ func (s *service) recordUsage(ctx context.Context, organizationID, metric string
 }
 
 // Bare repo-call returns below are deliberate — same funnel-into-one-
-// deferred-apperr-classification tradeoff as redeemCoupon (service_coupon.go).
+// deferred-apperr-classification tradeoff as redeemCoupon.
 func (s *service) recordUsageTx(ctx context.Context, organizationID, metric string, value int64) error {
 	sub, err := s.repo.findSubscriptionBySubject(ctx, s.querier(ctx), subjectTypeOrganization, organizationID)
 	if err != nil {
@@ -210,7 +210,7 @@ type entitlementRecord struct {
 }
 
 // Bare repo-call returns below are deliberate — same funnel-into-one-
-// deferred-apperr-classification tradeoff as redeemCoupon (service_coupon.go).
+// deferred-apperr-classification tradeoff as redeemCoupon.
 func (s *service) resolveEntitlements(ctx context.Context, organizationID string) (out []entitlementRecord, err error) {
 	defer func() {
 		if err == nil {

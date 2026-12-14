@@ -24,7 +24,8 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { cn } from "@/lib/ui"
-import { ACTION_STYLE, actionLabel, timeAgo } from "./utils"
+import { timeAgo } from "../components/table-utils"
+import { ACTION_STYLE, actionLabel } from "./utils"
 import { EntryDetailSheet } from "./entry-detail-sheet"
 
 export function OperatorLogPage() {

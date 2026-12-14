@@ -8,7 +8,7 @@ interface ReservedPageProps {
 
 /**
  * Placeholder for a Platform nav slot not built out yet (see the reserved
- * block in sidebar-organization-nav.tsx) — swap for the real page once that
+ * block in SidebarOrganizationNav) — swap for the real page once that
  * feature is designed.
  */
 export function ReservedPage({ label }: ReservedPageProps) {

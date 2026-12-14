@@ -29,7 +29,7 @@ import {
 } from "@/features/billing/utils"
 import { usePermissions } from "@/hooks/use-permissions"
 import { parseApiError } from "@/lib/api/error"
-import { formatMoney } from "@/lib/format"
+import { formatDate, formatMoney } from "@/lib/format"
 import { cn } from "@/lib/ui"
 
 const STATUS_BADGE: Record<string, string> = {
@@ -43,14 +43,6 @@ const PAYMENT_STATUS_BADGE: Record<string, string> = {
   paid: "bg-emerald-500/10 text-emerald-600",
   pending: "bg-amber-500/10 text-amber-600",
   failed: "bg-destructive/10 text-destructive",
-}
-
-function formatDate(s: string) {
-  return new Date(s).toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  })
 }
 
 interface Props {

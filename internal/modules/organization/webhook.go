@@ -43,9 +43,9 @@ const (
 
 // WebhookWorker delivers outbound webhook events to customer endpoints, and
 // — despite the name, kept as-is to avoid an unrelated rename — also owns
-// HandleOrganizationDeleted (see service_organization.go), this module's
-// only other worker-side event consumer. Both need the same
-// repo/pool/log; store is used only by the latter.
+// HandleOrganizationDeleted, this module's only other worker-side event
+// consumer. Both need the same repo/pool/log; store is used only by the
+// latter.
 type WebhookWorker struct {
 	repo                        *repository
 	pool                        *pgxpool.Pool

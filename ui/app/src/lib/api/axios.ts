@@ -8,15 +8,6 @@ const DEV_MODE = import.meta.env.VITE_DEV_MODE
 export const SERVER_URL =
   import.meta.env.VITE_SERVER_URL || "http://localhost:8000/api/v1"
 
-export const HTTP_STATUS_CODE = {
-  OK: 200,
-  CREATED: 201,
-  BAD_REQUEST: 400,
-  UNAUTHORIZED: 401,
-  UNPROCESSABLE_ENTITY: 422,
-  INTERNAL_SERVER_ERROR: 500,
-}
-
 export const api: AxiosInstance = axios.create({
   baseURL: SERVER_URL,
   timeout: DEV_MODE ? 10000 : 5000,

@@ -27,7 +27,7 @@ const maxAttempts = 20
 
 // Relay delivers due, unpublished messaging.outbox rows to the broker. One
 // Relay is constructed per cmd/worker process and driven by a ticker (see
-// internal/app/worker.go's RunWorker).
+// app.RunWorker).
 type Relay struct {
 	pool *pgxpool.Pool
 	pub  messaging.EventPublisher

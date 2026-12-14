@@ -42,11 +42,11 @@ func RunWorker() error {
 	defer infra.Close(context.Background())
 	cfg.WarnPlaintextTransport(infra.Log)
 
-	// Bucket existence is ensured by the API on its own startup (see
-	// api.go) — not repeated here, since it's the same idempotent setup
-	// running twice for no benefit. The worker only ever deletes existing
-	// objects (HandleOrganizationDeleted), never uploads, so it doesn't
-	// need EnsureBuckets to have already run before it's useful.
+	// Bucket existence is ensured by the API on its own startup (RunAPI) —
+	// not repeated here, since it's the same idempotent setup running
+	// twice for no benefit. The worker only ever deletes existing objects
+	// (HandleOrganizationDeleted), never uploads, so it doesn't need
+	// EnsureBuckets to have already run before it's useful.
 	var storageClient *storage.Client
 	if cfg.Storage.URL != "" {
 		storageClient = storage.New(storage.Config{
@@ -175,9 +175,8 @@ func RunWorker() error {
 
 	// Hourly retention sweep: deletes published messaging.outbox rows past
 	// OUTBOX_RETENTION_DAYS. Never touches unpublished rows, so a stuck or
-	// exhausted row stays visible to the "Stuck outbox backlog" runbook
-	// query for as long as it remains unpublished. Each module then sweeps
-	// its own schema.
+	// exhausted row stays queryable for as long as it remains unpublished.
+	// Each module then sweeps its own schema.
 	sweeps := moduleRetentionSweeps(mods, cfg)
 	sweepFailures := otel.Counter("stratum.retention.sweep.failures", "Retention sweeps that failed and will retry on the next tick.")
 	wg.Go(func() {

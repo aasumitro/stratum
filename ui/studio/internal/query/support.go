@@ -258,13 +258,13 @@ func SupportActivateSubscription(ctx context.Context, pool *pgxpool.Pool, organi
 // The worker cannot answer back: a change it refuses is only logged there. So
 // the refusals that depend on state Studio can read are checked here first,
 // with billing's own rules: the target plan must be active (an organization
-// on a retired plan can still be moved off it, since billing prices the plan
-// it is on whatever its status), a cancelled subscription is resumed by its
-// owner first,
-// a scheduled downgrade whose renewal is already paid cannot be replaced
-// until it applies, and nothing pending is voided and reissued while a
-// customer's payment of it is processing. A change of state between this read
-// and the worker's apply still ends in the worker's log.
+// on a retired plan can still change to another plan, since billing prices
+// the plan it is on whatever its status), a cancelled subscription is
+// resumed by its owner first, a scheduled downgrade whose renewal is already
+// paid cannot be replaced until it applies, and nothing pending is voided
+// and reissued while a customer's payment of it is processing. A change of
+// state between this read and the worker's apply still ends in the worker's
+// log.
 func SupportChangePlan(ctx context.Context, pool *pgxpool.Pool, organizationID, plan, cycle string) error {
 	var targetActive bool
 	err := pool.QueryRow(ctx, `SELECT active FROM billing.plans WHERE id = $1`, plan).Scan(&targetActive)

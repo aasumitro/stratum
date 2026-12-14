@@ -15,19 +15,11 @@ import {
   parseAddonChangeMetadata,
 } from "@/features/billing/utils"
 import { parseApiError } from "@/lib/api/error"
-import { capitalize, formatMoney } from "@/lib/format"
+import { capitalize, formatDate, formatMoney } from "@/lib/format"
 import type { SubscriptionHistory } from "@/types/billing"
 import type { Translate } from "@/lib/i18n"
 
 const PAGE_SIZE = 8
-
-function formatDate(s: string) {
-  return new Date(s).toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  })
-}
 
 // One consistent badge for every actor kind — a real user gets a generic
 // person icon rather than initials, matching the system/webhook badges.

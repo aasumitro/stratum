@@ -86,13 +86,6 @@ func (m *Module) ListForUser(ctx context.Context, authSub string, limit int) ([]
 }
 
 // Register mounts user-level notification routes under /me/notifications (auth only).
-//
-//	GET   /me/notifications               ?organization_id= optional filter
-//	GET   /me/notifications/stream        SSE push (requires Redis)
-//	GET   /me/notifications/unread-count  ?organization_id= optional filter
-//	PATCH /me/notifications/read-all      ?organization_id= optional filter
-//	PATCH /me/notifications/read          {ids: [...]} (1-100)
-//	PATCH /me/notifications/:id/read
 func (m *Module) Register(r *gin.RouterGroup, deps httpserver.RouteDeps) {
 	h := &handler{svc: m.svc, closing: m.closing}
 

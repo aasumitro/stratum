@@ -25,26 +25,20 @@ import (
 const maxRunwayMonths = 24
 
 // maxExtendableMonths answers "how many more months, if any, can this
-// subscription be extended by right now" — the single place that computes
-// this, so extendSubscription's reject-if-exceeds check and the
-// frontend-facing max_extendable_months field on the subscription GET
-// response can never disagree. A bounded loop over n = 0..maxRunwayMonths
-// (not a closed-form calculation): AddDate's calendar-month semantics
-// (28/30/31-day months) aren't cleanly invertible into a formula, and the
-// bound is tiny enough that a loop is simpler and provably correct.
+// subscription be extended by right now": the single place that computes
+// it, so extendSubscription's check and the max_extendable_months field on
+// the subscription GET response never disagree. It loops n over
+// 0..maxRunwayMonths instead of a closed form: AddDate's calendar months
+// are not cleanly invertible, and the bound is tiny.
 //
-// Both sides of the comparison go through AddDate (calendar arithmetic), not
-// a fixed-duration Add: comparing a fixed 24*30-ish-day duration against
-// calendar-month increments drifts by a day whenever a leap day falls inside
-// the window, which previously undercounted the allowance by a full month
-// for anyone whose 24-month horizon crossed a Feb 29. Using AddDate on both
-// sides keeps them exactly in step regardless of leap years.
+// Both sides of the comparison use AddDate, not a fixed-duration Add: a
+// fixed 24*30-ish-day duration drifts by a day whenever a leap day falls
+// inside the window, and undercounts the allowance by a full month for any
+// 24-month horizon that crosses a Feb 29.
 //
-// Compared at day granularity, not exact timestamps: period_end's
-// time-of-day drifts away from now's whenever a plan change reprorates the
-// period (changePlanWithMetadata anchors the new period to time.Now() of the
-// change). A few hours of drift shouldn't cost the owner a whole month of
-// extendable runway — only full elapsed days should.
+// Compared at day granularity: a plan change reprorates the period and
+// anchors it to time.Now() of the change (changePlanWithMetadata), and a few
+// hours of drift must not cost the owner a whole month of runway.
 func maxExtendableMonths(periodEnd, now time.Time) int {
 	maxAllowedEnd := truncateToDay(now.AddDate(0, maxRunwayMonths, 0))
 	for n := maxRunwayMonths; n >= 0; n-- {
@@ -60,21 +54,13 @@ func truncateToDay(t time.Time) time.Time {
 }
 
 // periodMonths returns the whole number of calendar months periodStart to
-// periodEnd most closely spans — nearest, not floor. Ordinary calendar
-// variance (28/30/31-day months) means a period landing near, but not
-// exactly on, a whole-month boundary is still that month: a subscription's
-// single-cycle period is frequently a few days off an exact AddDate
-// boundary (e.g. a 30-day test period vs. AddDate's 31-day August month, or
-// any period reshaped by prorate()'s day-based math) and flooring such a
-// near-miss down would drop an entire pricing tier — for a period just
-// under one month, all the way to zero. A period produced by
-// extendSubscription (AddDate(0, months, 0)) always lands on an exact
-// whole-month boundary, so it always wins its own exact match regardless.
-// Mirrors maxExtendableMonths' AddDate-loop technique for calendar-exact
-// month counting instead of a fixed-day-length division — AddDate's
-// calendar semantics aren't cleanly invertible into a formula, and the
-// bound is tiny enough that scanning every candidate is simpler and
-// provably correct.
+// periodEnd most closely spans: nearest, not floor. A single-cycle period is
+// often a few days off an exact AddDate boundary (a 30-day test period vs.
+// AddDate's 31-day August, or any period reshaped by prorate()'s day-based
+// math), and flooring such a near-miss would drop a whole pricing tier; for
+// a period just under one month, to zero. A period extendSubscription
+// produces (AddDate(0, months, 0)) always lands on an exact boundary. It
+// counts with an AddDate loop, as maxExtendableMonths does.
 func periodMonths(periodStart, periodEnd time.Time) int {
 	end := truncateToDay(periodEnd)
 	best := 0
@@ -102,11 +88,10 @@ func computeExtensionSubtotal(planInfo *contracts.PlanInfo, currency string, mon
 
 // computeExtensionAddonSubtotal applies computeExtensionSubtotal's same
 // tiered rule to every currently attached addon, so an extension purchase
-// can no longer buy addon runway for free: previously extendSubscription
-// priced the plan only, and since addons ride the subscription's
-// period_end with no expiry of their own, the regular renewal invoice
-// (the only thing that normally bills them) got rescheduled past the
-// bought window entirely. Uses each addon's live Quantity — never
+// never buys addon runway for free: addons ride the subscription's
+// period_end with no expiry of their own, and an extension moves the
+// renewal invoice (the only thing that normally bills them) past the
+// bought window. Uses each addon's live Quantity — never
 // ScheduledQuantity/PendingQuantity, which describe changes that aren't
 // in effect yet.
 func computeExtensionAddonSubtotal(addons []attachedAddonRecord, currency string, months int) int64 {
@@ -125,7 +110,7 @@ func computeExtensionAddonSubtotal(addons []attachedAddonRecord, currency string
 
 // insertExtensionLineItems writes the invoice line item(s) for an extension
 // purchase, split so every line's unit_price_cents × quantity == its own
-// total_cents — the invoice PDF (pdf.LineItem, handler_invoice.go) shows
+// total_cents — the invoice PDF (pdf.LineItem) shows
 // quantity/unit-price/amount as separate columns without recomputing them,
 // so a mismatch would look like a math error on a document the customer
 // reads. Every line's quantity is expressed in months, never blocks,
@@ -177,12 +162,12 @@ func (s *service) insertExtensionLineItems(
 
 	// Every addon line's Quantity is expressed in months too, matching the
 	// plan lines above — never in addon units. applyExtensionPayment
-	// (service_webhook.go) recovers the total extension length by summing
-	// every one of the invoice's line items' Quantity fields; an addon line
-	// quantified by addon-units × months instead of months alone would
-	// inflate that sum and roll the period forward further than what was
-	// actually paid for. The addon's own attached quantity is folded into
-	// total_cents (and named in the description) instead.
+	// recovers the total extension length by summing every one of the
+	// invoice's line items' Quantity fields; an addon line quantified by
+	// addon-units × months instead of months alone would inflate that sum
+	// and roll the period forward further than what was actually paid for.
+	// The addon's own attached quantity is folded into total_cents (and
+	// named in the description) instead.
 	for _, a := range addons {
 		prices, ok := a.Prices[currency]
 		if !ok || a.Quantity <= 0 {
@@ -222,30 +207,22 @@ func (s *service) insertExtensionLineItems(
 // extendSubscription buys `months` of additional runway on an active
 // subscription's current period (a dedicated invoice, independent of the
 // regular renewal cycle), priced by computeExtensionSubtotal for the plan
-// plus computeExtensionAddonSubtotal for every currently attached addon —
-// addons ride the subscription's period_end with no expiry of their own, so
-// without this the regular renewal invoice (the only thing that normally
-// bills them) would get rescheduled past the bought window and the addon
-// would run free for its length. Coupons still don't apply here: unlike
-// addons, skipping a coupon only reduces what's charged, it doesn't open a
-// free-access path, so there's no equivalent leak to close.
-// Capped by maxRunwayMonths: period_end may never end up more than 24 months
-// ahead of now — rejected outright rather than silently clamped, so the
-// caller always knows exactly how much time an extension bought.
+// plus computeExtensionAddonSubtotal for every currently attached addon.
+// Coupons don't apply here: unlike addons, skipping a coupon only reduces
+// what's charged, it doesn't open a free-access path. Capped by
+// maxRunwayMonths: period_end may never end up more than 24 months ahead of
+// now, rejected outright rather than silently clamped, so the caller always
+// knows exactly how much time an extension bought.
 //
 // switchToAnnual additionally converts the subscription's billing cycle to
-// yearly — but not synchronously here: this function only ever creates the
-// invoice (see the transaction below); the period/cycle mutation itself
-// happens later, asynchronously, in handleWebhook when the invoice is
-// actually paid (service_webhook.go). switchToAnnual is persisted onto the
-// invoice (invoices.switch_to_annual) precisely so that later, payment-time
-// code can read back what was requested here.
-// Bare repo-call returns in extendSubscription/activateTrialNow/
-// resumeSubscription below are deliberate — same funnel-into-one-deferred-
-// apperr-classification tradeoff as changePlanWithMetadata/cancelSubscription
-// (service_subscription.go) and redeemCoupon (service_coupon.go): every repo
-// call already self-prefixes, and errors.Is classification on the sentinels
-// above runs on the raw error before any of this would wrap it anyway.
+// yearly, but not here: this function only creates the invoice, and
+// handleWebhook changes the period and cycle when the invoice is paid.
+// switchToAnnual is persisted onto the invoice (invoices.switch_to_annual)
+// so that payment-time code can read back what was requested here.
+//
+// Bare repo-call returns in extendSubscription, activateTrialNow and
+// resumeSubscription are deliberate: every repo call already prefixes its
+// own error, and the deferred classification runs errors.Is on the raw error.
 func (s *service) extendSubscription(
 	ctx context.Context, subjectType, subjectID string,
 	months int, switchToAnnual bool, _ string,
@@ -302,8 +279,8 @@ func (s *service) extendSubscription(
 	// in flight, or that quantity would ride the months bought at the old price. The
 	// payment link (blocking Stripe/Xendit HTTP call) and event publish stay outside —
 	// same "persist in tx, integrate after commit" shape as provisionSubscription. This
-	// route deliberately doesn't run under the group-level RLS tx (billing/module.go) so
-	// that HTTP call never holds a pooled DB connection open.
+	// route deliberately doesn't run under the group-level RLS tx (see Register) so that
+	// HTTP call never holds a pooled DB connection open.
 	var newPeriodEnd time.Time
 	err = s.withOrgTx(ctx, subjectType, subjectID, func(tx db.Querier) error {
 		ctx := db.WithQuerier(ctx, tx)
@@ -685,25 +662,23 @@ func (s *service) resumeSubscription(
 }
 
 // resumeWithInvoice invoices a cancelled or expired subscription's next
-// period at its current plan (addons/coupons included via
-// composeInvoiceAmount, same as any other invoice) without changing its
-// status yet — the subscription stays as it is until handleWebhook
-// (service_webhook.go) confirms this invoice paid, at which point it
-// reactivates. Only creating the invoice here (rather than reactivating
-// immediately) means an owner who starts but never completes this payment
-// never silently regains access. A renewal invoice still pending from an
-// earlier Resume is reused rather than joined by a second one, so a repeat
-// or concurrent request can't leave the owner two invoices for one period.
-// A coupon covering the whole charge leaves nothing to pay, so it reactivates at
-// once; a plan with no price and no coupon is arranged with sales, so it does not.
+// period at its current plan (composeInvoiceAmount, as for any invoice)
+// without changing its status: it reactivates only once handleWebhook
+// confirms the invoice paid, so an owner who never completes the payment
+// never regains access. A renewal invoice still pending from an earlier
+// Resume is reused, so a repeat or concurrent request can't leave two
+// invoices for one period. A coupon covering the whole charge reactivates at
+// once; a plan with no price and no coupon is arranged with sales, so it
+// does not.
 //
-// An ended subscription does not come back on a plan retired from sale: target,
-// a plan on sale, moves it there first (voiding a Resume invoice still pending
-// for the old plan), and without one a retired plan is refused. A target is
-// taken only off a retired plan, and never a lower plan: /downgrade is what
-// resolves the members over a lower plan's limit. A target naming the plan and
-// cycle the subscription already has changes nothing, so a repeated request
-// reuses its invoice. A Resume invoice already issued is still honored when paid.
+// An ended subscription does not come back on a plan retired from sale:
+// target, a plan on sale, moves it there first (voiding a Resume invoice
+// still pending for the old plan), and without one a retired plan is
+// refused. A target is taken only off a retired plan, and never a lower
+// plan: /downgrade resolves the members over a lower plan's limit. A target
+// naming the current plan and cycle changes nothing, so a repeated request
+// reuses its invoice. A Resume invoice already issued is still honored when
+// paid.
 func (s *service) resumeWithInvoice(
 	ctx context.Context, sub *subscriptionRecord, resumedBy string, target *planChoice,
 ) (*subscriptionRecord, error) {

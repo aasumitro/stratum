@@ -3,11 +3,11 @@ package httpserver
 import "github.com/gin-gonic/gin"
 
 // RouteDeps bundles the route-group middleware a module's Register may need.
-// Built once in api.go and passed to every module's Register, replacing a
-// positional gin.HandlerFunc parameter list that grew to 5 args for billing
-// alone and drifted independently per module — a field here is named and
-// optional, so adding one doesn't reorder every existing call site. A
-// module's Register only reads the fields it actually uses.
+// Built once in NewAPIRouter and passed to every module's Register,
+// replacing a positional gin.HandlerFunc parameter list that grew to 5 args
+// for billing alone and drifted independently per module — a field here is
+// named and optional, so adding one doesn't reorder every existing call
+// site. A module's Register only reads the fields it actually uses.
 type RouteDeps struct {
 	Auth gin.HandlerFunc
 	// AuthSSE is Auth plus a __session cookie fallback — wire this only on

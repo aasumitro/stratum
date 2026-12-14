@@ -30,6 +30,7 @@ import {
   retentionOffers,
   type RetentionOffer,
 } from "@/features/billing/retention-offer"
+import { formatDate } from "@/lib/format"
 
 // The offer's own wizards, loaded only when an offer is taken.
 const DowngradeWizard = lazy(() =>
@@ -44,15 +45,6 @@ const CONTACT_REASONS: CancelReason[] = [
   "missing_features",
   "switching_provider",
 ]
-
-function formatDate(s?: string) {
-  if (!s) return "—"
-  return new Date(s).toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  })
-}
 
 const REASONS: CancelReason[] = [
   "too_expensive",

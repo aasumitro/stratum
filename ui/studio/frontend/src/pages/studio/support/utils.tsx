@@ -1,3 +1,4 @@
+import type { ComponentProps } from "react"
 import { Badge } from "@/components/ui/badge"
 import { formatDate } from "../components/table-utils"
 
@@ -35,30 +36,14 @@ export function lastSeenDot(ts: string | null | undefined) {
   return <span className={`size-2 shrink-0 rounded-full ${color}`} />
 }
 
-export function billingBadge(status: string) {
-  const map: Record<string, string> = {
-    active: "default",
-    trialing: "secondary",
-    cancelled: "outline",
-    past_due: "destructive",
-    grace: "destructive",
-    expired: "destructive",
-  }
-  return (
-    <Badge variant={(map[status] ?? "outline") as never} className="text-xs">
-      {status || "—"}
-    </Badge>
-  )
-}
-
 export function roleBadge(role: string) {
-  const map: Record<string, string> = {
+  const map: Record<string, ComponentProps<typeof Badge>["variant"]> = {
     owner: "default",
     admin: "secondary",
     member: "outline",
   }
   return (
-    <Badge variant={(map[role] ?? "outline") as never} className="text-xs">
+    <Badge variant={map[role] ?? "outline"} className="text-xs">
       {role}
     </Badge>
   )

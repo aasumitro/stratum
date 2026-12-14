@@ -25,9 +25,8 @@ const (
 	shutdownTimeout   = 15 * time.Second
 )
 
-// New builds a *gin.Engine with the baseline middleware every route in
-// the app needs, in the order that makes each subsequent middleware's
-// assumptions valid:
+// New builds a *gin.Engine with the baseline middleware every route needs,
+// in the order that makes each one's assumptions valid:
 //
 //  1. otelgin — creates the root span; everything after this can read
 //     it from c.Request.Context().
@@ -37,21 +36,13 @@ const (
 //  3. Recovery — recovers panics using the logger RequestID just bound,
 //     so even a panic gets a correlated log line.
 //
-// Auth, organization resolution, and rate-limiting are NOT included here —
-// they're route-group-specific (some routes are public, some need
-// different rate limits) and are added by each module's Register(...)
-// call instead. serviceName is passed through to otelgin for span
-// attribution.
+// Auth, organization resolution and rate limiting are route-group-specific,
+// so each module's Register adds them.
 //
-// trustedProxies configures (*gin.Engine).SetTrustedProxies — gin.New()
-// defaults to trusting every peer as a proxy, which means
-// Context.ClientIP() honors a caller-supplied X-Forwarded-For header from
-// anyone. Passing nil here (no trusted proxies configured) disables that,
-// so ClientIP() always falls back to the real TCP peer address instead —
-// the safe default absent a known deployment topology. Pass the actual
-// reverse-proxy/load-balancer CIDR(s) once one is known to sit in front of
-// this service, so ClientIP() can correctly resolve the real caller through
-// it instead of always seeing the proxy's own address.
+// trustedProxies configures (*gin.Engine).SetTrustedProxies: gin.New()
+// trusts every peer, so ClientIP() would honor anyone's X-Forwarded-For.
+// nil trusts none, and ClientIP() is the TCP peer. Pass the reverse-proxy
+// CIDRs once one sits in front of this service.
 func New(serviceName string, baseLogger *slog.Logger, ginMode string, trustedProxies []string) (*gin.Engine, error) {
 	gin.SetMode(ginMode) // "debug" | "release" | "test" — pass cfg.Env-derived value from main.go
 

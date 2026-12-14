@@ -16,25 +16,20 @@ type ExchangeSpec struct {
 }
 
 // QueueSpec describes one durable quorum queue a consumer reads from,
-// including its native delayed-retry behavior (RabbitMQ 4.3+) and
-// dead-letter routing for messages that exhaust their retry attempts.
+// with native delayed retry (RabbitMQ 4.3+) and dead-letter routing for
+// messages that exhaust their retries.
 //
-// Retry behavior: when a delivery actually fails (consumer calls
-// Delivery.Reject, or the channel/session terminates with the delivery
-// still unacknowledged — see consumer.go's use of Reject rather than
-// Nack), the broker redelivers it after a delay that grows linearly
-// between RetryMinDelay and RetryMaxDelay, based on the message's
-// delivery-count, up to MaxDeliveries attempts. After MaxDeliveries, the
-// message is routed to DeadLetterExchange/DeadLetterRoutingKey instead of
-// being redelivered again — this is the "poison message" escape hatch so
-// one bad message can't block a queue forever.
+// A failed delivery (Consumer.handleDelivery Rejects rather than Nacks, or
+// the channel closes with it unacknowledged) is redelivered after a delay
+// growing linearly from RetryMinDelay to RetryMaxDelay with its
+// delivery-count, up to MaxDeliveries; then it goes to
+// DeadLetterExchange/DeadLetterRoutingKey, so one poison message can't
+// block a queue forever.
 //
-// We deliberately use retry-type "failed" (not "returned" or "all"):
-// "failed" only delays redeliveries that increment delivery-count, which
-// keeps the delay mechanism and the delivery-limit mechanism counting the
-// same thing. "returned" delays explicit application-level returns that
-// do NOT count toward the limit — useful for app-level routing, not for
-// our "retry then dead-letter" use case.
+// Retry type is "failed", not "returned" or "all": "failed" delays only
+// redeliveries that increment delivery-count, so the delay and the delivery
+// limit count the same thing. "returned" delays application-level returns
+// that don't count toward the limit.
 type QueueSpec struct {
 	Name        string
 	BindingKeys []string // routing key patterns to bind, e.g. "org.created", "billing.*"

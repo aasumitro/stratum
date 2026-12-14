@@ -22,7 +22,7 @@ type invoiceRecord struct {
 	SwitchToAnnual bool    `json:"switch_to_annual"`
 	// ExtensionMonths is set only for kind="extension" invoices — the exact
 	// months purchased, read back by applyExtensionPayment instead of
-	// re-derived by summing line items (service_webhook.go).
+	// re-derived by summing line items.
 	ExtensionMonths   *int       `json:"extension_months,omitempty"`
 	ProviderInvoiceID *string    `json:"provider_invoice_id,omitempty"`
 	DueAt             *time.Time `json:"due_at,omitempty"`

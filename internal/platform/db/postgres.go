@@ -1,6 +1,6 @@
 // Package db builds the single shared *pgxpool.Pool used by every module.
-// All modules share one physical pool today — see internal/platform/db/tx.go
-// for the transaction helper modules use instead of holding raw connections.
+// All modules share one physical pool today — see WithTx for the transaction
+// helper modules use instead of holding raw connections.
 //
 // Schema isolation between modules is enforced by convention (each module's
 // SQL is hand-written with the schema-qualified table name, e.g.

@@ -12,11 +12,10 @@ import (
 
 // --- catalog (plans, features, addons) ---
 //
-// billing owns billing.plans/features/addons/plan_features/addon_features —
-// moved here from the reference module, which used to query these tables
-// directly across a schema boundary it didn't own. None of these tables
-// have RLS enabled, so every method below runs against the shared pool,
-// same as the reference module used before.
+// billing owns billing.plans/features/addons/plan_features/addon_features;
+// other modules read them through contracts.CatalogReader. None of these
+// tables have RLS enabled, so every method below runs against the shared
+// pool.
 
 type planRecord struct {
 	ID           string                          `json:"id"`
@@ -139,8 +138,8 @@ type planFeatureSet struct {
 
 // loadPlanFeaturesBatch is the batched counterpart to loadPlanFeatures —
 // resolves every plan's features in one query instead of one query per
-// plan (the N+1 listPlans used to have), grouped by plan_id in Go. Same
-// aggregation shape as addonLimitDeltas elsewhere in this file.
+// plan, grouped by plan_id in Go. Same aggregation shape as
+// addonLimitDeltas elsewhere in this file.
 func (r *repository) loadPlanFeaturesBatch(
 	ctx context.Context, q db.Querier, planIDs []string,
 ) (map[string]planFeatureSet, error) {

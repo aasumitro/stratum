@@ -16,7 +16,8 @@ import (
 
 // swag can only resolve a cross-package type referenced in a @Success
 // annotation if the package is imported in the same file — contracts is
-// otherwise unused here (listAddonsCatalog infers its type from service.go).
+// otherwise unused here (listAddonsCatalog infers its type from the
+// service).
 var _ contracts.AddonInfo
 
 type attachAddonRequest struct {

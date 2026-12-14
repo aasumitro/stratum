@@ -145,7 +145,7 @@ type WebhookHealthWarning struct {
 
 // WebhookAutoDisabled is published when an endpoint is automatically
 // disabled after 3 days of 100% delivery failure — re-enabling requires a
-// passing test event, see selfUnsuspend-style guard in service.go.
+// passing test event.
 type WebhookAutoDisabled struct {
 	OrganizationID string `json:"organization_id"`
 	EndpointID     string `json:"endpoint_id"`

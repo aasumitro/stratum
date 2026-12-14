@@ -38,9 +38,8 @@ type subscriptionWithCoupon struct {
 	// MaxExtendableMonths lets the frontend gate the Extend flow's counter,
 	// "Switch to Annual" option, and entry point without re-deriving the
 	// 24-month runway cap from raw dates itself (see maxExtendableMonths
-	// in service_subscription_billing.go for why that's rejected). 0 for a
-	// subscription with no current period (e.g. still trialing) — nothing
-	// to extend.
+	// for why that's rejected). 0 for a subscription with no current
+	// period (e.g. still trialing) — nothing to extend.
 	MaxExtendableMonths int `json:"max_extendable_months"`
 }
 

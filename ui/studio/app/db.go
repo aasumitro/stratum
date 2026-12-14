@@ -17,7 +17,8 @@ var ErrNotOperator = errors.New("this connection is not an operator role; change
 
 // requireOperator must be the first statement of every mutating service method:
 // it is what guarantees a change made through Studio is attributed to a person.
-// The app/operator_guard_test.go AST test fails when a method skips it.
+// TestMutatingMethodsRequireOperator, an AST test, fails when a method
+// skips it.
 func requireOperator(projects *ProjectService, pool *connect.PostgresPool, projectID string) error {
 	isOperator, err := withProjectDB(projects, pool, projectID, "requireOperator", 10*time.Second, query.IsOperator)
 	if err != nil {

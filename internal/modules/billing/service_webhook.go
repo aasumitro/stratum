@@ -619,24 +619,21 @@ func (s *service) settleCoveredCharge(
 	return outcome, nil
 }
 
-// recoverLatePayment handles the recoverable case of a 'paid' webhook for
-// an invoice that is no longer 'pending': a period-backing invoice
-// ('subscription' or 'activation') closed without payment — 'failed' by
-// expireIfDue when the subscription ended, or 'void' when a cancel request
-// or a plan change superseded it — whose payment completed at the gateway
-// anyway: paid before the close with the webhook delivered after it, or
-// paid on a hosted checkout the provider still had open. When the
-// subscription has ended ('expired', or 'cancelled' once its cancellation
-// took effect) it flips the invoice to 'paid' and reports true, so
-// handleWebhook's normal paid path treats the money like a Resume payment:
-// a fresh period from now (applyExpiredReactivation). Every other shape
-// reports false after a Warn log, since money arrived that nothing applies
-// automatically: on a live subscription the closed invoice's replacement is
-// already pending, an additive invoice (extension, addon increase) bought
-// nothing an ended subscription can still use, a deleted organization's
-// subscription stays ended, and a plan, cycle or addon that grew since the invoice
-// was issued means reactivating, which reads the current ones, would grant more than
-// this payment bought.
+// recoverLatePayment handles a 'paid' webhook for an invoice no longer
+// 'pending': a period-backing invoice ('subscription' or 'activation') closed
+// unpaid ('failed' by expireIfDue when the subscription ended, or 'void' when
+// a cancel or a plan change superseded it) whose payment completed at the
+// gateway anyway: paid before the close and delivered after it, or paid on a
+// checkout the provider still had open. When the subscription has ended
+// ('expired', or 'cancelled' once its cancellation took effect) it flips the
+// invoice to 'paid' and reports true, so handleWebhook treats the money like a
+// Resume payment: a fresh period from now (applyExpiredReactivation). Every
+// other shape reports false after a Warn log, since nothing applies that money
+// automatically: on a live subscription the replacement invoice is already
+// pending, an additive invoice (extension, addon increase) bought nothing an
+// ended subscription can use, a deleted organization's subscription stays
+// ended, and a plan, cycle or addon that grew since the invoice was issued
+// would make reactivation grant more than this payment bought.
 func (s *service) recoverLatePayment(ctx context.Context, invoiceID, subscriptionID string, now time.Time) (bool, error) {
 	inv, err := s.repo.findInvoiceByID(ctx, s.querier(ctx), invoiceID)
 	if err != nil {

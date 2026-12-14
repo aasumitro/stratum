@@ -6,12 +6,11 @@ import type {
   PaymentLink,
 } from "@/types/billing"
 
-// AddonChangeMetadata mirrors the backend's addonChangeMetadata
-// (service_addon.go) — the shape of subscription_history.metadata for every
-// "addon_change" row. pending marks the one row that doesn't mean the
-// quantity already changed: requestAddonIncrease's invoice-creation row
-// records a quantity increase that's only requested, gated on that
-// invoice's payment.
+// AddonChangeMetadata mirrors the backend's addonChangeMetadata — the shape
+// of subscription_history.metadata for every "addon_change" row. pending
+// marks the one row that doesn't mean the quantity already changed:
+// requestAddonIncrease's invoice-creation row records a quantity increase
+// that's only requested, gated on that invoice's payment.
 export interface AddonChangeMetadata {
   addon_id: string
   from_quantity: number

@@ -36,7 +36,7 @@ func (s *service) listCurrencies(ctx context.Context) ([]currencyRecord, error) 
 // org from countryCode is actually billed in (contracts.ResolveCurrency) —
 // every caller now passes a server-resolved (GeoIP, never client-supplied)
 // countryCode, and always gets back exactly one currency; there is no
-// longer a "give me everything" mode (see handler.go's resolveCountryCode).
+// longer a "give me everything" mode (see resolveCountryCode).
 func scopedPrices(prices map[string]contracts.PlanPrices, countryCode string) map[string]contracts.PlanPrices {
 	currency := contracts.ResolveCurrency(countryCode)
 	amount, ok := prices[currency]

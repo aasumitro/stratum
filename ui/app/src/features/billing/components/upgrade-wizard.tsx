@@ -21,18 +21,9 @@ import {
 } from "@/features/billing/hooks"
 import { usePermissions } from "@/hooks/use-permissions"
 import { formatPrice, isQueryUnavailable } from "@/features/billing/utils"
-import { formatMoney } from "@/lib/format"
+import { formatDate, formatMoney } from "@/lib/format"
 import type { BillingCycle, InvoicePreview } from "@/types/billing"
 import { InvoicePreviewNote } from "./invoice-preview-note"
-
-function formatDate(s?: string) {
-  if (!s) return "—"
-  return new Date(s).toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  })
-}
 
 function formatLimitValue(value: number): string {
   return value.toLocaleString()

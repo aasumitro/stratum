@@ -26,17 +26,10 @@ import {
   type AuditLogFilter,
 } from "@/features/organization/hooks/use-audit-log"
 import type { SettingsSearch } from "@/routes/_protected/organization/$organizationId/settings"
+import { rangeToFrom } from "@/features/organization/utils/audit-log-range"
 
 const ACTIONS = ["POST", "PATCH", "PUT", "DELETE"] as const
 const RANGES = ["7d", "30d", "90d", "all"] as const
-
-function rangeToFrom(range: SettingsSearch["range"]): string | undefined {
-  if (range === "all") return undefined
-  const days = { "7d": 7, "30d": 30, "90d": 90 }[range ?? "7d"]
-  const d = new Date()
-  d.setDate(d.getDate() - days)
-  return d.toISOString()
-}
 
 interface Props {
   organizationId: string

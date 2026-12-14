@@ -1,7 +1,7 @@
 // Package cache wraps github.com/redis/go-redis/v9 with OTel
 // instrumentation and per-module key namespacing. One physical Redis
-// connection pool is shared process-wide (constructed once in main.go);
-// each module gets a NamespacedCache view over it (see namespace.go) so
+// connection pool is shared process-wide (constructed once in
+// bootstrap.SetupInfra); each module gets a Namespace view over it, so
 // modules can never collide on key names without coordinating through a
 // platform-level change.
 package cache

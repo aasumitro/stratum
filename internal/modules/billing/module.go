@@ -95,7 +95,7 @@ func (m *Module) GetAddonByID(ctx context.Context, id string) (*contracts.AddonI
 
 // ValidateCouponCode implements contracts.CatalogReader. Used by the
 // organization module to validate a coupon code before an organization (and
-// its subscription) exist — see service_coupon.go's validateCouponForSubject.
+// its subscription) exist — see validateCouponForSubject.
 func (m *Module) ValidateCouponCode(ctx context.Context, code, authSub string) error {
 	return m.svc.validateCouponForSubject(ctx, code, authSub)
 }
@@ -191,34 +191,6 @@ func (m *Module) SweepRetention(ctx context.Context, days int) (int64, error) {
 
 // Register mounts billing routes under /organizations/:organizationID/billing.
 //
-//	GET    /organizations/:organizationID/billing
-//	PATCH  /organizations/:organizationID/billing/plan
-//	POST   /organizations/:organizationID/billing/downgrade
-//	POST   /organizations/:organizationID/billing/downgrade/undo
-//	POST   /organizations/:organizationID/billing/cancel
-//	POST   /organizations/:organizationID/billing/cancel/undo
-//	POST   /organizations/:organizationID/billing/resume
-//	POST   /organizations/:organizationID/billing/extend
-//	POST   /organizations/:organizationID/billing/activate
-//	GET    /organizations/:organizationID/billing/history
-//	GET    /organizations/:organizationID/billing/invoices
-//	POST   /organizations/:organizationID/billing/invoices/:invoiceID/pay
-//	GET    /organizations/:organizationID/billing/payments
-//	GET    /organizations/:organizationID/billing/payment-links
-//	GET    /organizations/:organizationID/billing/usage
-//	POST   /organizations/:organizationID/billing/usage
-//	GET    /organizations/:organizationID/billing/features
-//	POST   /organizations/:organizationID/billing/coupons/redeem
-//	POST   /organizations/:organizationID/billing/addons
-//	DELETE /organizations/:organizationID/billing/addons/:addonID
-//	POST   /organizations/:organizationID/billing/addons/:addonID/undo
-//	GET    /organizations/:organizationID/billing/addons
-//	GET    /organizations/:organizationID/billing/plans/catalog
-//	GET    /organizations/:organizationID/billing/addons/catalog
-//	GET    /organizations/:organizationID/billing/preview
-//	GET    /organizations/:organizationID/billing/coupons
-//	GET    /billing/coupons/eligible — same eligibility check, before an organization exists
-//
 // mfaGate is applied to plan changes, subscription extension, immediate
 // trial activation, and addon attach/detach — an aal2-only gate for users
 // who have MFA enabled, see contracts.UserReader.IsMFAEnabled.
@@ -233,9 +205,7 @@ func (m *Module) Register(r *gin.RouterGroup, deps httpserver.RouteDeps) {
 	{
 		// Every billing tab is viewable by any member — only mutations
 		// (plan/cancel/resume/extend/activate/pay/addons/coupon redeem/manual
-		// usage correction) are owner-only. GETs used to be blanket
-		// owner-only, which silently broke the read-only member/admin view
-		// for everything except the bare subscription status check.
+		// usage correction) are owner-only.
 		billing.GET("", h.getSubscription)
 		billing.GET("/history", h.listHistory)
 		billing.GET("/invoices", h.listInvoices)
@@ -277,10 +247,10 @@ func (m *Module) Register(r *gin.RouterGroup, deps httpserver.RouteDeps) {
 		billingPay.POST("/extend", manageBilling, deps.MFA, h.extendSubscription)
 		billingPay.POST("/activate", manageBilling, deps.MFA, h.activateTrialNow)
 		billingPay.POST("/invoices/:invoiceID/pay", manageBilling, deps.Idempotency, h.createPaymentLink)
-		// attachAddon moved here from the RLS group above: a non-trialing
-		// increase now creates a gating invoice and makes the same blocking
-		// payment-link HTTP call every other route in this group makes —
-		// see attachAddon/requestAddonIncrease (service_addon.go).
+		// attachAddon sits outside the RLS group: a non-trialing increase
+		// creates a gating invoice and makes the same blocking payment-link
+		// HTTP call every other route in this group makes. See
+		// requestAddonIncrease.
 		billingPay.POST("/addons", manageBilling, deps.MFA, h.attachAddon)
 		// preview and downgrade call the organization module's overage
 		// resolution, which takes its own connection from the same pool. Under
@@ -293,9 +263,6 @@ func (m *Module) Register(r *gin.RouterGroup, deps httpserver.RouteDeps) {
 }
 
 // RegisterWebhooks mounts public webhook endpoints — no auth middleware.
-//
-//	POST /webhooks/stripe
-//	POST /webhooks/xendit
 func (m *Module) RegisterWebhooks(r *gin.RouterGroup) error {
 	h := &handler{svc: m.svc, stripeSecret: m.cfg.StripeWebhookSecret, xenditToken: m.cfg.XenditCallbackToken}
 	r.POST("/stripe", h.handleStripeWebhook)

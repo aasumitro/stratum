@@ -10,8 +10,8 @@ import type { Organization } from "@/types/organization"
 
 /**
  * Shared form logic for creating an organization — used by
- * create-organization-form.tsx, the Details -> Plan -> Review wizard
- * rendered both in onboarding and in the post-onboarding "create another
+ * CreateOrganizationForm, the Details -> Plan -> Review wizard rendered
+ * both in onboarding and in the post-onboarding "create another
  * organization" dialog. Centralizing here so both surfaces stay in sync.
  *
  * Every organization creation goes through Details -> Plan -> Review,

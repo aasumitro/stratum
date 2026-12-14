@@ -28,8 +28,8 @@ func New(pool *pgxpool.Pool) *Module {
 
 // SetCatalogReader wires the catalog data source (plans/features/addons)
 // after construction — always the billing module in production, since it
-// owns the billing schema. Called from main.go after the billing module is
-// created, mirroring the existing nil-safe Set* convention.
+// owns the billing schema. Called from bootstrap after the billing module
+// is created, mirroring the existing nil-safe Set* convention.
 func (m *Module) SetCatalogReader(r contracts.CatalogReader) {
 	m.svc.catalog = r
 }
@@ -49,12 +49,6 @@ func (m *Module) GetCountryTaxRate(ctx context.Context, countryCode string) (int
 }
 
 // Register mounts reference routes onto r.
-//
-//	GET /references/countries
-//	GET /references/currencies
-//	GET /references/plans
-//	GET /references/features
-//	GET /references/addons
 func (m *Module) Register(r *gin.RouterGroup, deps httpserver.RouteDeps) {
 	h := &handler{svc: m.svc, countryResolver: m.countryResolver}
 

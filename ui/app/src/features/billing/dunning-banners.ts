@@ -47,7 +47,7 @@ export function computeDunningBanners(
     // cancellation took effect — comes back the same way: paying the open
     // invoice Resume issued reactivates it. Without one there's nothing to
     // pay yet — the owner has to resume first, which issues it — so the copy
-    // (and the action billing-layout.tsx attaches by id) says that instead.
+    // (and the action BillingLayout attaches by id) says that instead.
     banners.push(
       hasOpenPeriodInvoice
         ? {

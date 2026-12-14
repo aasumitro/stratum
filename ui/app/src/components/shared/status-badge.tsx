@@ -33,7 +33,7 @@ const STATUS_TONE: Record<string, StatusTone> = {
   processing: "info",
   delivered: "success",
   completed: "success",
-  // Subscription history phase (billing/components/subscription-history-sheet.tsx).
+  // Subscription history phase (SubscriptionHistorySheet).
   scheduled: "warning",
   applied: "success",
   undone: "neutral",

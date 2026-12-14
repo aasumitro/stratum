@@ -1302,8 +1302,8 @@ func TestIntegration_UnsuspendOrganization_OnlyListedReasons(t *testing.T) {
 }
 
 // TestIntegration_SelfSuspendAndSelfUnsuspend_HappyPath covers the owner-
-// facing danger-zone "Suspend organization" card (POST /suspend,
-// POST /unsuspend) — distinct HTTP routes from the SuspendOrganization/
+// facing danger-zone "Suspend organization" card
+// (POST /suspend, POST /unsuspend) — distinct HTTP routes from the SuspendOrganization/
 // UnsuspendOrganization interface methods TestIntegration_SuspendAndUnsuspend
 // above already covers (those back the Studio/billing-driven path).
 func TestIntegration_SelfSuspendAndSelfUnsuspend_HappyPath(t *testing.T) {

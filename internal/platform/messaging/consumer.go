@@ -17,10 +17,10 @@ import (
 )
 
 // Handler processes one delivery's body. Returning an error causes the
-// delivery to be Rejected (which — see topology.go's QueueSpec doc —
-// increments delivery-count, triggering the queue's native delayed retry
-// and eventually dead-lettering once MaxDeliveries is exhausted).
-// Returning nil Acks the delivery.
+// delivery to be Rejected (which — see QueueSpec — increments
+// delivery-count, triggering the queue's native delayed retry and
+// eventually dead-lettering once MaxDeliveries is exhausted). Returning
+// nil Acks the delivery.
 //
 // Handlers receive ctx carrying the request-scoped logger (via
 // internal/platform/logger.WithContext) so processing code can log with
@@ -51,7 +51,7 @@ type Consumer struct {
 // NewConsumer constructs a Consumer. Call Run to start consuming —
 // construction alone does not declare topology or consume anything,
 // so callers can build all of a module's consumers before starting any
-// of them (useful for clean startup ordering in main.go).
+// of them (useful for clean startup ordering in RunWorker).
 func NewConsumer(conn *Connection, spec ConsumerSpec, handler Handler, logger *slog.Logger) *Consumer {
 	return &Consumer{conn: conn, spec: spec, handler: handler, logger: logger}
 }
@@ -167,7 +167,7 @@ func (c *Consumer) safeHandle(ctx context.Context, body []byte) (err error) {
 }
 
 func (c *Consumer) handleDelivery(ctx context.Context, delivery amqp.Delivery) {
-	// Continue the producer's trace (see publisher.go's publish) instead of
+	// Continue the producer's trace (see Publisher.publish) instead of
 	// starting a disconnected one.
 	carrier := propagation.MapCarrier{}
 	for k, v := range delivery.Headers {
@@ -196,8 +196,8 @@ func (c *Consumer) handleDelivery(ctx context.Context, delivery amqp.Delivery) {
 
 		// Reject (not Nack) so delivery-count increments — required for
 		// the queue's x-delayed-retry-type:"failed" and x-delivery-limit
-		// to engage. See topology.go's QueueSpec doc for the full
-		// reasoning and the RabbitMQ docs distinction between the two.
+		// to engage. See QueueSpec for the full reasoning and the RabbitMQ
+		// docs distinction between the two.
 		if rejectErr := delivery.Reject(true); rejectErr != nil {
 			c.logger.Error("failed to reject delivery", "error", rejectErr)
 		}

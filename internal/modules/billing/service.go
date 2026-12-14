@@ -192,13 +192,13 @@ type service struct {
 	taxReader    contracts.CountryTaxReader
 	orgSuspender contracts.OrganizationSuspender
 	// webhookPool is used by exactly one call site, processWebhook's
-	// db.WithTx — see module.go's New for why.
+	// db.WithTx — see New for why.
 	webhookPool *pgxpool.Pool
 }
 
 // findPlanByID/listPlansRecords/listFeaturesRecords/listAddonsRecords/findAddonByID
 // are the repository reads backing both Module's exported CatalogReader
-// methods (module.go, consumed by other modules) and billing's own internal
+// methods (consumed by other modules) and billing's own internal
 // plan/feature/addon lookups (planCatalog/addonCatalog/featureCatalog below)
 // — billing reads its own schema directly rather than through the interface
 // it exports for everyone else.
@@ -225,8 +225,8 @@ func (s *service) findAddonByID(ctx context.Context, id string) (*addonRecord, e
 // planCatalog/plansCatalog/addonCatalog/addonsCatalog/featureCatalog convert
 // repository records to contracts types. They back both billing's own
 // business logic (subscription lifecycle, entitlements, invoicing) and
-// Module's exported CatalogReader methods (module.go) — one path, no
-// duplicate record->contracts conversion.
+// Module's exported CatalogReader methods — one path, no duplicate
+// record->contracts conversion.
 func (s *service) planCatalog(ctx context.Context, id string) (*contracts.PlanInfo, error) {
 	p, err := s.findPlanByID(ctx, id)
 	if err != nil {

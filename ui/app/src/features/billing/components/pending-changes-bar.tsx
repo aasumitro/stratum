@@ -2,20 +2,10 @@ import { useState } from "react"
 import { useTranslation } from "react-i18next"
 import { IconChevronDown, IconChevronUp } from "@tabler/icons-react"
 import { useInvoicePreview } from "@/features/billing/hooks"
-import { formatMoney } from "@/lib/format"
-
-function formatDate(s?: string) {
-  if (!s) return "—"
-  return new Date(s).toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  })
-}
+import { formatDate, formatMoney } from "@/lib/format"
 
 // Date.now() must not be called inline in the component body (impure
-// during render, see subscription-card.tsx's identically-shaped
-// trialDaysLeft) — a plain top-level function keeps it out of render.
+// during render); a plain top-level function keeps it out of render.
 function daysUntil(iso?: string): number {
   if (!iso) return Infinity
   return (new Date(iso).getTime() - Date.now()) / 86_400_000

@@ -19,7 +19,7 @@ import {
 import { useOrganizationMembers } from "@/features/organization/hooks/use-members"
 import { usePermissions } from "@/hooks/use-permissions"
 import { formatPrice, isQueryUnavailable } from "@/features/billing/utils"
-import { formatMoney } from "@/lib/format"
+import { formatDate, formatMoney } from "@/lib/format"
 import type {
   BillingCycle,
   InvoicePreview,
@@ -29,15 +29,6 @@ import type {
 import type { Member } from "@/types/organization"
 import { InvoicePreviewNote } from "./invoice-preview-note"
 import { downgradeAppliesNow } from "@/features/billing/scheduled-change"
-
-function formatDate(s?: string) {
-  if (!s) return "—"
-  return new Date(s).toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  })
-}
 
 interface Props {
   organizationId: string
