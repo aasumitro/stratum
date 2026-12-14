@@ -1,7 +1,7 @@
 // Package middleware holds Gin middleware shared across every module:
 // auth, organization resolution, rate limiting, request ID, recovery. None of
-// this is domain logic — a module's handler.go files import this
-// package, but this package never imports a module.
+// this is domain logic — a module's handlers import this package, but
+// this package never imports a module.
 package middleware
 
 import (

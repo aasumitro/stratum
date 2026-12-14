@@ -4,17 +4,21 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Separator } from "@/components/ui/separator"
 import { Skeleton } from "@/components/ui/skeleton"
+import { ErrorState } from "@/components/shared/error-state"
 import {
   useBillingSubscription,
   useUndoScheduledCancellation,
 } from "@/features/billing/hooks"
+import { isQueryUnavailable } from "@/features/billing/utils"
 import { usePermissions } from "@/hooks/use-permissions"
+import { parseApiError } from "@/lib/api/error"
 import { PlanSelector } from "./plan-selector"
 import { SubscriptionStatusBanner } from "./subscription-status-banner"
 import { SubscriptionDetailsGrid } from "./subscription-details-grid"
 import { SubscriptionHistorySection } from "./subscription-history-section"
 import { FeaturesSection } from "./features-section"
 import { OverageWarningCard } from "./overage-warning-card"
+import { daysLeft, formatDate } from "@/lib/format"
 
 // Both wizards only surface once the owner opts in (Extend is gated behind
 // `canExtend`, Cancel behind its own dialog trigger) — kept out of the
@@ -30,21 +34,6 @@ const SubscriptionCancelDialog = lazy(() =>
   }))
 )
 
-function trialDaysLeft(trialEnd?: string) {
-  if (!trialEnd) return null
-  const days = Math.ceil((new Date(trialEnd).getTime() - Date.now()) / 86400000)
-  return days > 0 ? days : null
-}
-
-function formatDate(s?: string) {
-  if (!s) return "—"
-  return new Date(s).toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  })
-}
-
 interface Props {
   organizationId: string
 }
@@ -53,7 +42,8 @@ export function SubscriptionCard({ organizationId }: Props) {
   const { t } = useTranslation()
   const [showSelector, setShowSelector] = useState(false)
 
-  const { data: subData, isLoading } = useBillingSubscription(organizationId)
+  const subQuery = useBillingSubscription(organizationId)
+  const { data: subData, isPending: isLoading } = subQuery
   const { isOwner, hasPendingInvoice } = usePermissions()
 
   const sub = subData?.data
@@ -71,6 +61,26 @@ export function SubscriptionCard({ organizationId }: Props) {
           {[48, 40, 36].map((w) => (
             <Skeleton key={w} className="h-4" style={{ width: w * 4 }} />
           ))}
+        </CardContent>
+      </Card>
+    )
+  }
+
+  if (isQueryUnavailable(subQuery)) {
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle>{t("billing.subscription.title")}</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <ErrorState
+            message={parseApiError(
+              subQuery.error,
+              t("errors.stateDefaultMessage")
+            )}
+            onRetry={() => void subQuery.refetch()}
+            retrying={subQuery.isFetching}
+          />
         </CardContent>
       </Card>
     )
@@ -94,7 +104,7 @@ export function SubscriptionCard({ organizationId }: Props) {
     )
   }
 
-  const daysLeft = trialDaysLeft(sub.trial_end)
+  const trialDays = daysLeft(sub.trial_end) || null
   const canCancel =
     isOwner &&
     (sub.status === "active" ||
@@ -102,13 +112,13 @@ export function SubscriptionCard({ organizationId }: Props) {
       sub.status === "past_due" ||
       sub.status === "grace")
   // cancelled/expired both get a dedicated banner+action at the top of the
-  // page (billing-layout.tsx's dunning banner — one banner, one action per
-  // state) instead of a header button.
-  // Extension only applies to an already-active, invoiced subscription —
-  // trialing/cancelled/expired don't have a real billing period to extend.
-  // Also blocked while any invoice on the subscription is still unpaid —
-  // requesting an extension before the current one clears would leave two
-  // invoices pending on the same subscription at once.
+  // page (BillingLayout's dunning banner — one banner, one action per
+  // state) instead of a header button. Extension only applies to an
+  // already-active, invoiced subscription — trialing/cancelled/expired
+  // don't have a real billing period to extend. Also blocked while any
+  // invoice on the subscription is still unpaid — requesting an extension
+  // before the current one clears would leave two invoices pending on the
+  // same subscription at once.
   const canExtend = isOwner && sub.status === "active" && !hasPendingInvoice
   // Unlike Extend, plan changes don't need an active billing period —
   // trialing has no invoice yet, expired/past_due may want to queue up a
@@ -122,7 +132,7 @@ export function SubscriptionCard({ organizationId }: Props) {
         sub={sub}
         organizationId={organizationId}
         isOwner={!!isOwner}
-        daysLeft={daysLeft}
+        daysLeft={trialDays}
         undoingCancellation={undoingCancellation}
         onUndoCancellation={() => undoCancellation()}
       />
@@ -180,7 +190,7 @@ export function SubscriptionCard({ organizationId }: Props) {
           <OverageWarningCard organizationId={organizationId} />
           <SubscriptionDetailsGrid
             sub={sub}
-            daysLeft={daysLeft}
+            daysLeft={trialDays}
             organizationId={organizationId}
             isOwner={!!isOwner}
           >

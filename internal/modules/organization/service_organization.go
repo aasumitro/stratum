@@ -283,13 +283,12 @@ func (s *service) deleteOrganization(ctx context.Context, id string) (err error)
 		}
 	}()
 
-	// Logo cleanup used to run synchronously here — moved off the request
-	// path to HandleOrganizationDeleted (service_organization.go, same file,
-	// below), a worker consumer of the same OrganizationDeleted event
-	// enqueued below. The organization is already soft-deleted by this
-	// point, so the gap between this enqueue and the worker picking it up is
-	// invisible to callers — the organization middleware already rejects
-	// every request against a soft-deleted org.
+	// Logo cleanup runs off the request path in HandleOrganizationDeleted,
+	// the worker consumer of the OrganizationDeleted event enqueued below.
+	// The organization is already soft-deleted by this point, so the gap
+	// between this enqueue and the worker picking it up is invisible to
+	// callers — the organization middleware already rejects every request
+	// against a soft-deleted org.
 	if err := db.WithOrgTx(ctx, s.pool, id, func(ctx context.Context, tx db.Querier) error {
 		if err := s.repo.softDeleteOrganization(ctx, tx, id); err != nil {
 			return err
@@ -302,12 +301,12 @@ func (s *service) deleteOrganization(ctx context.Context, id string) (err error)
 	return nil
 }
 
-// HandleOrganizationDeleted performs the logo cleanup deleteOrganization
-// used to do inline on the request path (see the comment there) — moved off
-// that path so the request doesn't wait on an object-storage round trip.
-// Naturally idempotent against RabbitMQ's at-least-once redelivery: a
-// repeated storage Delete on an already-missing object is a safe no-op — no
-// dedup tracking needed here, unlike notification's worker.
+// HandleOrganizationDeleted deletes a deleted organization's logo from
+// object storage, off deleteOrganization's request path, so the request
+// does not wait on an object-storage round trip. Naturally idempotent
+// against RabbitMQ's at-least-once redelivery: a repeated storage Delete on
+// an already-missing object is a safe no-op — no dedup tracking needed
+// here, unlike notification's worker.
 func (w *WebhookWorker) HandleOrganizationDeleted(ctx context.Context, body []byte) error {
 	evt, err := events.Decode[events.OrganizationDeleted](body)
 	if err != nil {

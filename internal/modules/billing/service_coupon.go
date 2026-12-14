@@ -87,7 +87,7 @@ func (s *service) validateCouponForSubject(ctx context.Context, code, authSub st
 // and all of them funnel into this function's single deferred apperr.Internal
 // cause below — wrapping each with "billing.redeemCoupon: %w" on top would
 // only add noise, not which-call context (same tradeoff as
-// organization/service_member.go's leaveOrganization/transferOwnership).
+// the organization module's leaveOrganization/transferOwnership).
 func (s *service) redeemCoupon(ctx context.Context, organizationID, authSub, code string) (err error) {
 	defer func() {
 		if err == nil {

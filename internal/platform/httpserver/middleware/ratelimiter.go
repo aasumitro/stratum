@@ -29,7 +29,7 @@ const (
 	// before re-reading the catalog — this middleware runs on every
 	// request, so a Postgres round trip per request isn't acceptable.
 	// Mirrors the existing 30s RBAC-role-cache TTL convention
-	// (platform/cache/organization.go).
+	// (cache.CachedOrganizationReader).
 	planRateLimitCacheTTL = 30 * time.Second
 )
 
@@ -66,7 +66,7 @@ func (rc RateLimitCatalog) resolvePlanRate(ctx context.Context, plan string) (ra
 		}
 	}
 
-	info, err := rc.Catalog.GetPlanByID(ctx, plan)
+	info, err := rc.Catalog.GetSubscribedPlanByID(ctx, plan)
 	if err != nil {
 		return 0, false
 	}

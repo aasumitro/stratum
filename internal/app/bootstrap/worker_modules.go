@@ -14,27 +14,20 @@ import (
 )
 
 // WorkerModules holds every domain module the worker binary consumes
-// events for. Its cross-wiring is intentionally a smaller subset than
-// APIModules' — the worker never serves HTTP, so it never wires
-// SetCacheInvalidator or the catalog-reader setters on organization/
-// reference (nothing worker-side needs plan/feature/addon data through
-// another module). A setter used only by a worker-only code path must
-// still be wired here, not just in APIModules — this struct is what the
-// worker binary actually constructs, so anything missing here is simply
-// nil at runtime for the worker, regardless of what APIModules does.
+// events for. It wires fewer setters than APIModules: the worker serves no
+// HTTP, so it never wires SetCacheInvalidator or the organization/reference
+// catalog-reader setters (nothing worker-side needs plan/feature/addon data
+// through another module). A setter that a worker-only code path uses must
+// still be wired here: this struct is what the worker constructs, so
+// anything missing is nil in the worker, whatever APIModules does.
 //
-// storageClient (unlike cache invalidation/catalog reading) IS wired —
-// organization's HandleOrganizationDeleted worker consumer needs it to
-// purge a deleted organization's logo.
+// storageClient is wired: HandleOrganizationDeleted purges a deleted
+// organization's logo with it.
 //
-// The remaining optional setters (billing reader/writer, user reader,
-// organization commander) ARE wired here even though no worker consumer
-// currently reaches the code paths that use them — every one of those
-// paths is nil-guarded and fails open (skips a plan-limit check, omits an
-// inviter's name, etc.) rather than panicking, so an unwired setter is
-// silent-degradation risk, not a crash risk. Wiring them keeps the worker's
-// dependency graph honest for the day some consumer does reach one, instead
-// of relying on "nothing needs it yet" staying true forever.
+// The other optional setters (billing reader/writer, user reader,
+// organization commander) are wired although no worker consumer reaches
+// their code paths yet. Each path is nil-guarded and fails open, so an
+// unwired setter degrades silently; wiring them keeps the graph honest.
 type WorkerModules struct {
 	Organization *organization.Module
 	Account      *account.Module

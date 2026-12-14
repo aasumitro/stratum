@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -18,8 +19,7 @@ import (
 // provisionSubscription's count == 0 check below decides trial eligibility:
 // an owner with no prior subscription across any owned organization gets a
 // trial. count stays 0 (fail open: "treat as first-time") when orgReader is
-// unwired — a real lookup error is still fatal, same as before this used
-// contracts.OrganizationReader instead of a cross-schema JOIN.
+// unwired; a real lookup error is still fatal.
 func (s *service) provisionSubscription(
 	ctx context.Context, subjectType, subjectID, plan, cycle, createdBy, countryCode string,
 	addons []events.AddonSelection, couponCode string,
@@ -209,9 +209,9 @@ func (s *service) attachCartSelections(
 		// Deliberate fail-loud: the coupon was valid when the org-creation
 		// request was accepted but got exhausted by someone else before this
 		// event was processed. This runs off the organization.created
-		// consumer (consumers.go), strictly after the HTTP response already
-		// reported success, so failing here can't stop org creation — it
-		// rolls back subscription provisioning instead. The consumer retries
+		// consumer, strictly after the HTTP response already reported
+		// success, so failing here can't stop org creation — it rolls back
+		// subscription provisioning instead. The consumer retries
 		// (MaxDeliveries: 5) then dead-letters, since exhaustion isn't
 		// transient; the organization is left without a subscription until
 		// someone drains billing.events.dlq. No DLQ alerting exists yet —
@@ -345,9 +345,9 @@ func (s *service) issuePeriodInvoice(
 // at all (organization's webhook/invitation/member paths, or the rate-limiter
 // middleware, neither of which owns billing's pool or an RLS-scoped
 // transaction). db.HasQuerier distinguishes the two, same split
-// recordUsage already uses (service_usage.go) for identical reasons:
-// billing.subscriptions has FORCE ROW LEVEL SECURITY, so a bare-pool read
-// with no app.organization_id set is silently filtered to zero rows.
+// recordUsage already uses for identical reasons: billing.subscriptions
+// has FORCE ROW LEVEL SECURITY, so a bare-pool read with no
+// app.organization_id set is silently filtered to zero rows.
 func (s *service) getSubscription(ctx context.Context, subjectType, subjectID string) (*subscriptionRecord, error) {
 	if db.HasQuerier(ctx) {
 		return s.getSubscriptionTx(ctx, subjectType, subjectID)
@@ -389,6 +389,16 @@ func (s *service) listPlansCatalog(ctx context.Context, organizationID string) (
 	if err != nil {
 		return nil, apperr.Internal("PLANS_CATALOG_FETCH_FAILED", "failed to list plans catalog", err)
 	}
+	// A plan retired from sale is not listed, except to the organization still
+	// on it: its own screens price and describe it. Active stays false, so no
+	// picker offers it.
+	if !slices.ContainsFunc(plans, func(p contracts.PlanInfo) bool { return p.ID == sub.Plan }) {
+		own, err := s.subscribedPlanCatalog(ctx, sub.Plan)
+		if err != nil {
+			return nil, apperr.Internal("PLANS_CATALOG_FETCH_FAILED", "failed to list plans catalog", err)
+		}
+		plans = append(plans, *own)
+	}
 	for i := range plans {
 		plans[i].Prices = scopeCatalogPrices(plans[i].Prices, sub.Currency)
 	}
@@ -425,7 +435,7 @@ func (s *service) changePlanForOwner(
 		if !newPlan.SelfServe(sub.Currency, cycle) {
 			return "", nil, apperr.Validation(planNotSelfServeCode, planNotSelfServeMsg)
 		}
-		if current, err := s.planCatalog(ctx, sub.Plan); err == nil && newPlan.SortOrder < current.SortOrder {
+		if current, err := s.subscribedPlanCatalog(ctx, sub.Plan); err == nil && newPlan.SortOrder < current.SortOrder {
 			return "", nil, apperr.Validation("PLAN_CHANGE_IS_DOWNGRADE", "a lower plan goes through the downgrade flow")
 		}
 	}
@@ -438,7 +448,7 @@ func (s *service) changePlanForOwner(
 // Bare repo-call returns below are deliberate: each repo function already
 // self-prefixes (e.g. "billing.findSubscriptionBySubject: ..."), and every
 // path funnels into this function's single deferred apperr classification —
-// same tradeoff as redeemCoupon (service_coupon.go).
+// same tradeoff as redeemCoupon.
 func (s *service) changePlanWithMetadata(
 	ctx context.Context, subjectType, subjectID,
 	plan, cycle, changedBy string, metadata []byte,
@@ -510,7 +520,7 @@ func (s *service) changePlanWithMetadata(
 		}
 	}
 
-	oldPlanInfo, err := s.planCatalog(ctx, sub.Plan)
+	oldPlanInfo, err := s.subscribedPlanCatalog(ctx, sub.Plan)
 	if err != nil {
 		return "", nil, fmt.Errorf("billing.changePlan: %w: current plan", ErrUnknownPlan)
 	}

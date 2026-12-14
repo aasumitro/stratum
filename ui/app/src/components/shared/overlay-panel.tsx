@@ -24,19 +24,14 @@ interface OverlayPanelProps {
  * Large immersive workspace panel — full-screen on mobile, a big centred
  * panel on tablet/desktop. Built on the shared Dialog primitive (inherits
  * its focus-trap/ESC/outside-click/close-button handling); only sizing and
- * the fixed-header/scrolling-body split are custom. Presentation only — no
- * feature-specific knowledge, no dirty-state handling: whatever's passed as
- * `children` owns its own unsaved-changes guards if it needs any.
+ * the fixed-header/scrolling-body split are custom. Presentation only:
+ * `children` owns any unsaved-changes guard it needs.
  *
- * `overflow-hidden` on the popup itself means any content inside `children`
- * that wants a confined "slide-in from the right" pane (e.g. a detail view
- * that shouldn't escape to a viewport-edge Sheet) can just use `absolute
- * inset-y-0 right-0` — the popup is already `position: fixed` (its own
- * containing block for absolutely-positioned descendants), so it clips to
- * this panel's own bounds instead of the viewport with no extra plumbing.
- * (Don't add `relative` here — it's redundant with `fixed` for that purpose
- * and, worse, conflicts with it as the same CSS `position` utility, which
- * knocks the dialog out of its floating/centred position entirely.)
+ * The popup is `position: fixed` with `overflow-hidden`, so content inside
+ * `children` can confine a slide-in pane with `absolute inset-y-0 right-0`
+ * and it clips to this panel, not the viewport. Don't add `relative`: it is
+ * the same CSS `position` utility as `fixed` and knocks the dialog out of
+ * its centred position.
  */
 export function OverlayPanel({
   open,

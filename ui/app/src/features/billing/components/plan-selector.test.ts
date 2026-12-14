@@ -18,6 +18,7 @@ import {
 } from "@tanstack/react-router"
 import { cleanup, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { AxiosError, type AxiosResponse } from "axios"
 import "@/lib/i18n"
 
 vi.mock("@/lib/api/axios", () => ({
@@ -88,7 +89,7 @@ const plans: Plan[] = [
   },
 ]
 
-function setupApi(invoices: unknown[] = []) {
+function setupApi(invoices: unknown[] = [], catalog: Plan[] = plans) {
   vi.mocked(api.get).mockImplementation((url: string) => {
     if (url === "/v1/organizations")
       return Promise.resolve(httpResponse([orgListEntry]))
@@ -111,7 +112,7 @@ function setupApi(invoices: unknown[] = []) {
         })
       )
     if (url === `/v1/organizations/${organizationId}/billing/plans/catalog`)
-      return Promise.resolve(httpResponse(plans))
+      return Promise.resolve(httpResponse(catalog))
     if (
       url ===
       `/v1/organizations/${organizationId}/billing/preview?plan=solo&cycle=monthly`
@@ -141,7 +142,10 @@ afterEach(() => {
   cleanup()
 })
 
-function renderSelector(subscriptionStatus: SubscriptionStatus = "active") {
+function renderSelector(
+  subscriptionStatus: SubscriptionStatus = "active",
+  currentPlan = "growth"
+) {
   const rootRoute = createRootRoute()
   const route = createRoute({
     getParentRoute: () => rootRoute,
@@ -149,7 +153,7 @@ function renderSelector(subscriptionStatus: SubscriptionStatus = "active") {
     component: () =>
       createElement(PlanSelector, {
         organizationId,
-        currentPlan: "growth",
+        currentPlan,
         currentCycle: "monthly",
         currentPeriodEnd: "2026-09-01T00:00:00Z",
         currency: "USD",
@@ -246,5 +250,42 @@ describe("PlanSelector", () => {
     await screen.findByText(
       "Proration converts remaining value to time — no charge or refund today."
     )
+  })
+
+  it("treats a move off a retired current plan to a lower plan as a downgrade", async () => {
+    const legacy: Plan = {
+      ...plans[0],
+      id: "legacy",
+      name: "Legacy",
+      sort_order: 3,
+      active: false,
+    }
+    setupApi([], [...plans, legacy])
+    renderSelector("active", "legacy")
+
+    ;(await screen.findByText("Solo")).click()
+    await screen.findByText(
+      "This takes effect at renewal on Sep 1, 2026 — your current plan and its limits stay active until then, and you can undo it until your renewal invoice is paid."
+    )
+    expect(screen.queryByText("Legacy")).toBeNull()
+  })
+
+  it("shows a retry instead of an empty plan list when the catalog fails", async () => {
+    queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const outage = new AxiosError("failed", "ERR_BAD_RESPONSE")
+    outage.response = { status: 500, data: {} } as AxiosResponse
+    setupApi()
+    const ok = vi.mocked(api.get).getMockImplementation()!
+    vi.mocked(api.get).mockImplementation((url: string) =>
+      url === `/v1/organizations/${organizationId}/billing/plans/catalog`
+        ? Promise.reject(outage)
+        : ok(url)
+    )
+    renderSelector()
+
+    await screen.findByRole("button", { name: "Try again" })
+    expect(screen.queryByText("Solo")).toBeNull()
   })
 })

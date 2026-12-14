@@ -96,6 +96,9 @@ func (stubOrgCatalogReader) GetPlanByID(_ context.Context, id string) (*contract
 	}
 	return nil, errors.New("plan not found")
 }
+func (r stubOrgCatalogReader) GetSubscribedPlanByID(ctx context.Context, id string) (*contracts.PlanInfo, error) {
+	return r.GetPlanByID(ctx, id)
+}
 func (stubOrgCatalogReader) ListPlans(_ context.Context) ([]contracts.PlanInfo, error) {
 	return nil, nil
 }
@@ -1299,8 +1302,8 @@ func TestIntegration_UnsuspendOrganization_OnlyListedReasons(t *testing.T) {
 }
 
 // TestIntegration_SelfSuspendAndSelfUnsuspend_HappyPath covers the owner-
-// facing danger-zone "Suspend organization" card (POST /suspend,
-// POST /unsuspend) — distinct HTTP routes from the SuspendOrganization/
+// facing danger-zone "Suspend organization" card
+// (POST /suspend, POST /unsuspend) — distinct HTTP routes from the SuspendOrganization/
 // UnsuspendOrganization interface methods TestIntegration_SuspendAndUnsuspend
 // above already covers (those back the Studio/billing-driven path).
 func TestIntegration_SelfSuspendAndSelfUnsuspend_HappyPath(t *testing.T) {

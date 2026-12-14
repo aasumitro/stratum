@@ -16,6 +16,10 @@ func (stubCatalogWithBothCurrencies) GetPlanByID(_ context.Context, _ string) (*
 	return nil, nil
 }
 
+func (stubCatalogWithBothCurrencies) GetSubscribedPlanByID(_ context.Context, _ string) (*contracts.PlanInfo, error) {
+	return nil, nil
+}
+
 func (stubCatalogWithBothCurrencies) ListPlans(_ context.Context) ([]contracts.PlanInfo, error) {
 	return []contracts.PlanInfo{{
 		ID: "solo",

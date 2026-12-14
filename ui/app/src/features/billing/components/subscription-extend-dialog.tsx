@@ -16,6 +16,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { Skeleton } from "@/components/ui/skeleton"
+import { ErrorState } from "@/components/shared/error-state"
 import {
   useOrgPlansCatalog,
   useExtendSubscription,
@@ -25,16 +26,10 @@ import {
   computeExtensionAddonSubtotal,
   computeExtensionSubtotal,
 } from "@/features/billing/proration"
-import { formatMoney } from "@/lib/format"
+import { isQueryUnavailable } from "@/features/billing/utils"
+import { parseApiError } from "@/lib/api/error"
+import { formatDate, formatMoney } from "@/lib/format"
 import type { Invoice, Subscription } from "@/types/billing"
-
-function formatDate(d: Date) {
-  return d.toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  })
-}
 
 function addMonths(from: string | undefined, months: number): Date | null {
   if (!from) return null
@@ -62,9 +57,16 @@ export function SubscriptionExtendDialog({
   const [months, setMonths] = useState(1)
   const [result, setResult] = useState<Invoice | null>(null)
 
-  const { data: plansData, isLoading: plansLoading } =
-    useOrgPlansCatalog(organizationId)
-  const { data: addonsData } = useAttachedAddons(organizationId)
+  const plansQuery = useOrgPlansCatalog(organizationId)
+  const addonsQuery = useAttachedAddons(organizationId)
+  const { data: plansData } = plansQuery
+  const { data: addonsData } = addonsQuery
+  // Without the plan catalog the prices below read 0; without the attached
+  // add-ons the total leaves them out. Nothing is priced, continued or
+  // confirmed until both are here, whether they are loading, failed, refused
+  // or paused offline.
+  const unavailable = [plansQuery, addonsQuery].filter(isQueryUnavailable)
+  const pricesPending = !plansData || !addonsData
   const { mutate: extend, isPending: extending } =
     useExtendSubscription(organizationId)
 
@@ -289,138 +291,154 @@ export function SubscriptionExtendDialog({
               )}
             </div>
 
-            <div className="flex flex-col gap-1.5 rounded-lg border p-3 text-sm">
-              {plansLoading ? (
-                <Skeleton className="h-6 w-full" />
-              ) : mode === "annual" ? (
-                <div className="flex items-center justify-between">
-                  <span className="text-muted-foreground">
-                    {t("billing.extend.lineTwelveMonthsYearly")}
-                  </span>
-                  <span>
-                    {formatMoney(planAnnualSubtotal, subscription.currency)}
-                  </span>
-                </div>
-              ) : (
-                <>
-                  {blocks >= 1 && (
-                    <div className="flex items-center justify-between">
-                      <span className="text-muted-foreground">
-                        {t("billing.extend.lineYearlyBlocks", { blocks })}
-                      </span>
-                      <span>
-                        {formatMoney(
-                          blocks * (prices?.yearly ?? 0),
-                          subscription.currency
-                        )}
-                      </span>
-                    </div>
-                  )}
-                  {(blocks === 0 || remainder > 0) && (
-                    <div className="flex items-center justify-between">
-                      <span className="text-muted-foreground">
-                        {t("billing.extend.lineMonthlyRemainder", {
-                          count: blocks === 0 ? months : remainder,
-                        })}
-                      </span>
-                      <span>
-                        {formatMoney(
-                          (blocks === 0 ? months : remainder) *
-                            (prices?.monthly ?? 0),
-                          subscription.currency
-                        )}
-                      </span>
-                    </div>
-                  )}
-                </>
-              )}
-
-              {!plansLoading &&
-                attachedAddons.map((addon) => {
-                  const addonPrices = addon.prices[subscription.currency]
-                  if (!addonPrices) return null
-                  return (
-                    <div key={addon.addon_id} className="contents">
-                      {mode === "annual" ? (
-                        <div className="flex items-center justify-between">
-                          <span className="text-muted-foreground">
-                            {t("billing.extend.addonLineTwelveMonthsYearly", {
-                              name: addon.name,
-                              quantity: addon.quantity,
-                            })}
-                          </span>
-                          <span>
-                            {formatMoney(
-                              addonPrices.yearly * addon.quantity,
-                              subscription.currency
-                            )}
-                          </span>
-                        </div>
-                      ) : (
-                        <>
-                          {blocks >= 1 && (
-                            <div className="flex items-center justify-between">
-                              <span className="text-muted-foreground">
-                                {t("billing.extend.addonLineYearlyBlocks", {
-                                  name: addon.name,
-                                  quantity: addon.quantity,
-                                  blocks,
-                                })}
-                              </span>
-                              <span>
-                                {formatMoney(
-                                  blocks * addonPrices.yearly * addon.quantity,
-                                  subscription.currency
-                                )}
-                              </span>
-                            </div>
-                          )}
-                          {(blocks === 0 || remainder > 0) && (
-                            <div className="flex items-center justify-between">
-                              <span className="text-muted-foreground">
-                                {t("billing.extend.addonLineMonthlyRemainder", {
-                                  name: addon.name,
-                                  quantity: addon.quantity,
-                                  count: blocks === 0 ? months : remainder,
-                                })}
-                              </span>
-                              <span>
-                                {formatMoney(
-                                  (blocks === 0 ? months : remainder) *
-                                    addonPrices.monthly *
-                                    addon.quantity,
-                                  subscription.currency
-                                )}
-                              </span>
-                            </div>
-                          )}
-                        </>
-                      )}
-                    </div>
-                  )
-                })}
-
-              {!plansLoading && (
-                <>
-                  <div className="flex items-center justify-between border-t pt-1.5 font-medium">
-                    <span>{t("billing.extend.subtotalLabel")}</span>
+            {unavailable.length ? (
+              <ErrorState
+                message={parseApiError(
+                  unavailable[0].error,
+                  t("errors.stateDefaultMessage")
+                )}
+                onRetry={() => unavailable.forEach((q) => void q.refetch())}
+                retrying={unavailable.some((q) => q.isFetching)}
+              />
+            ) : (
+              <div className="flex flex-col gap-1.5 rounded-lg border p-3 text-sm">
+                {pricesPending ? (
+                  <Skeleton className="h-6 w-full" />
+                ) : mode === "annual" ? (
+                  <div className="flex items-center justify-between">
+                    <span className="text-muted-foreground">
+                      {t("billing.extend.lineTwelveMonthsYearly")}
+                    </span>
                     <span>
-                      {formatMoney(
-                        mode === "annual" ? annualSubtotal : monthsSubtotal,
-                        subscription.currency
-                      )}
+                      {formatMoney(planAnnualSubtotal, subscription.currency)}
                     </span>
                   </div>
-                  <div className="flex items-center justify-between text-muted-foreground">
-                    <span>{t("billing.extend.taxLabel")}</span>
-                    <span>{t("billing.extend.taxAtCheckout")}</span>
-                  </div>
-                  <p className="pt-1 text-xs text-muted-foreground">
-                    {t("billing.extend.finalAmountNote")}
-                  </p>
-                </>
-              )}
-            </div>
+                ) : (
+                  <>
+                    {blocks >= 1 && (
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">
+                          {t("billing.extend.lineYearlyBlocks", { blocks })}
+                        </span>
+                        <span>
+                          {formatMoney(
+                            blocks * (prices?.yearly ?? 0),
+                            subscription.currency
+                          )}
+                        </span>
+                      </div>
+                    )}
+                    {(blocks === 0 || remainder > 0) && (
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">
+                          {t("billing.extend.lineMonthlyRemainder", {
+                            count: blocks === 0 ? months : remainder,
+                          })}
+                        </span>
+                        <span>
+                          {formatMoney(
+                            (blocks === 0 ? months : remainder) *
+                              (prices?.monthly ?? 0),
+                            subscription.currency
+                          )}
+                        </span>
+                      </div>
+                    )}
+                  </>
+                )}
+
+                {!pricesPending &&
+                  attachedAddons.map((addon) => {
+                    const addonPrices = addon.prices[subscription.currency]
+                    if (!addonPrices) return null
+                    return (
+                      <div key={addon.addon_id} className="contents">
+                        {mode === "annual" ? (
+                          <div className="flex items-center justify-between">
+                            <span className="text-muted-foreground">
+                              {t("billing.extend.addonLineTwelveMonthsYearly", {
+                                name: addon.name,
+                                quantity: addon.quantity,
+                              })}
+                            </span>
+                            <span>
+                              {formatMoney(
+                                addonPrices.yearly * addon.quantity,
+                                subscription.currency
+                              )}
+                            </span>
+                          </div>
+                        ) : (
+                          <>
+                            {blocks >= 1 && (
+                              <div className="flex items-center justify-between">
+                                <span className="text-muted-foreground">
+                                  {t("billing.extend.addonLineYearlyBlocks", {
+                                    name: addon.name,
+                                    quantity: addon.quantity,
+                                    blocks,
+                                  })}
+                                </span>
+                                <span>
+                                  {formatMoney(
+                                    blocks *
+                                      addonPrices.yearly *
+                                      addon.quantity,
+                                    subscription.currency
+                                  )}
+                                </span>
+                              </div>
+                            )}
+                            {(blocks === 0 || remainder > 0) && (
+                              <div className="flex items-center justify-between">
+                                <span className="text-muted-foreground">
+                                  {t(
+                                    "billing.extend.addonLineMonthlyRemainder",
+                                    {
+                                      name: addon.name,
+                                      quantity: addon.quantity,
+                                      count: blocks === 0 ? months : remainder,
+                                    }
+                                  )}
+                                </span>
+                                <span>
+                                  {formatMoney(
+                                    (blocks === 0 ? months : remainder) *
+                                      addonPrices.monthly *
+                                      addon.quantity,
+                                    subscription.currency
+                                  )}
+                                </span>
+                              </div>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    )
+                  })}
+
+                {!pricesPending && (
+                  <>
+                    <div className="flex items-center justify-between border-t pt-1.5 font-medium">
+                      <span>{t("billing.extend.subtotalLabel")}</span>
+                      <span>
+                        {formatMoney(
+                          mode === "annual" ? annualSubtotal : monthsSubtotal,
+                          subscription.currency
+                        )}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-muted-foreground">
+                      <span>{t("billing.extend.taxLabel")}</span>
+                      <span>{t("billing.extend.taxAtCheckout")}</span>
+                    </div>
+                    <p className="pt-1 text-xs text-muted-foreground">
+                      {t("billing.extend.finalAmountNote")}
+                    </p>
+                  </>
+                )}
+              </div>
+            )}
 
             <p className="text-sm text-muted-foreground">
               {mode === "annual"
@@ -440,7 +458,10 @@ export function SubscriptionExtendDialog({
               >
                 {t("common.back")}
               </Button>
-              <Button onClick={handleConfirm} disabled={extending}>
+              <Button
+                onClick={handleConfirm}
+                disabled={extending || pricesPending}
+              >
                 {extending && (
                   <IconLoader2
                     data-icon="inline-start"
@@ -475,169 +496,188 @@ export function SubscriptionExtendDialog({
               </div>
             )}
 
-            <div className="flex flex-col gap-4 py-2">
-              <div className="flex flex-col gap-2">
-                <label className="text-sm font-medium">
-                  {t("billing.extend.monthsLabel")}
-                </label>
-                <div className="flex items-center gap-1.5">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="icon"
-                    className="size-8"
-                    aria-label={t("billing.extend.decreaseMonths")}
-                    disabled={months <= 1}
-                    onClick={() => setMonths((m) => Math.max(1, m - 1))}
-                  >
-                    <IconMinus className="size-3.5" />
-                  </Button>
-                  <span className="flex size-8 items-center justify-center rounded-md border text-sm">
-                    {months}
-                  </span>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="icon"
-                    className="size-8"
-                    aria-label={t("billing.extend.increaseMonths")}
-                    disabled={months >= monthsCap}
-                    onClick={() => setMonths((m) => Math.min(monthsCap, m + 1))}
-                  >
-                    <IconPlus className="size-3.5" />
-                  </Button>
-                </div>
-
-                {!plansLoading && newPeriodEndMonths && (
-                  <p className="text-xs text-muted-foreground">
-                    {t("billing.extend.renewsOn", {
-                      date: formatDate(newPeriodEndMonths),
-                    })}{" "}
-                    ·{" "}
-                    {t("billing.extend.subtotal", {
-                      amount: formatMoney(
-                        monthsSubtotal,
-                        subscription.currency
-                      ),
-                    })}{" "}
-                    {t("billing.extend.plusTax")}
-                  </p>
+            {unavailable.length ? (
+              <ErrorState
+                message={parseApiError(
+                  unavailable[0].error,
+                  t("errors.stateDefaultMessage")
                 )}
-
-                {blocks >= 1 && (
-                  <p className="text-xs text-muted-foreground">
-                    {remainder > 0
-                      ? t("billing.extend.tieredBreakdownWithRemainder", {
-                          blocks,
-                          remainder,
-                        })
-                      : t("billing.extend.tieredBreakdownBlocksOnly", {
-                          blocks,
-                        })}
-                  </p>
-                )}
-
-                {monthsSavings > 0 && (
-                  <p className="text-xs font-medium text-emerald-600 dark:text-emerald-500">
-                    {t("billing.extend.savingsNote", {
-                      amount: formatMoney(monthsSavings, subscription.currency),
-                      percent: monthsSavingsPercent,
-                    })}
-                  </p>
-                )}
-
-                {months === 12 && switchToAnnualEligible && (
-                  <div className="flex flex-col gap-1.5 rounded-md border border-dashed p-2.5">
-                    <p className="text-xs text-muted-foreground">
-                      {t("billing.extend.exactlyTwelveNudge")}
-                    </p>
-                    <Button
-                      type="button"
-                      variant="link"
-                      size="sm"
-                      className="h-auto self-start p-0 text-xs"
-                      onClick={() => {
-                        setMode("annual")
-                        setStep("review")
-                      }}
-                    >
-                      {t("billing.extend.switchToAnnual")}
-                    </Button>
-                  </div>
-                )}
-
-                {blocks >= 1 && months !== 12 && switchToAnnualEligible && (
-                  <p className="text-xs text-muted-foreground">
-                    {t("billing.extend.cycleStaysMonthly")}
-                  </p>
-                )}
-
-                {months >= monthsCap && (
-                  <p className="text-xs text-muted-foreground">
-                    {t("billing.extend.maxReachedWarning")}
-                  </p>
-                )}
-              </div>
-
-              {canSwitchToAnnual &&
-                (switchToAnnualEligible ? (
-                  <div className="flex flex-col gap-2 rounded-md border p-3">
-                    <p className="text-sm font-medium">
-                      {t("billing.extend.switchToAnnualTitle")}
-                    </p>
-                    <p className="text-sm text-muted-foreground">
-                      {t("billing.extend.switchToAnnualDescription")}
-                    </p>
-                    {newPeriodEndAnnual && (
-                      <p className="text-xs text-muted-foreground">
-                        {t("billing.extend.renewsOn", {
-                          date: formatDate(newPeriodEndAnnual),
-                        })}{" "}
-                        ·{" "}
-                        {t("billing.extend.subtotal", {
-                          amount: formatMoney(
-                            annualSubtotal,
-                            subscription.currency
-                          ),
-                        })}{" "}
-                        {t("billing.extend.plusTax")}
-                      </p>
-                    )}
-                    {annualSavings > 0 && (
-                      <p className="text-xs font-medium text-emerald-600 dark:text-emerald-500">
-                        {t("billing.extend.savingsNote", {
-                          amount: formatMoney(
-                            annualSavings,
-                            subscription.currency
-                          ),
-                          percent: annualSavingsPercent,
-                        })}
-                      </p>
-                    )}
-                    <p className="text-xs text-muted-foreground">
-                      {t("billing.extend.switchToAnnualCycleChangeNote")}
-                    </p>
+                onRetry={() => unavailable.forEach((q) => void q.refetch())}
+                retrying={unavailable.some((q) => q.isFetching)}
+              />
+            ) : (
+              <div className="flex flex-col gap-4 py-2">
+                <div className="flex flex-col gap-2">
+                  <label className="text-sm font-medium">
+                    {t("billing.extend.monthsLabel")}
+                  </label>
+                  <div className="flex items-center gap-1.5">
                     <Button
                       type="button"
                       variant="outline"
-                      className="self-start"
-                      onClick={() => {
-                        setMode("annual")
-                        setStep("review")
-                      }}
+                      size="icon"
+                      className="size-8"
+                      aria-label={t("billing.extend.decreaseMonths")}
+                      disabled={months <= 1}
+                      onClick={() => setMonths((m) => Math.max(1, m - 1))}
                     >
-                      {t("billing.extend.switchToAnnual")}
+                      <IconMinus className="size-3.5" />
+                    </Button>
+                    <span className="flex size-8 items-center justify-center rounded-md border text-sm">
+                      {months}
+                    </span>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon"
+                      className="size-8"
+                      aria-label={t("billing.extend.increaseMonths")}
+                      disabled={months >= monthsCap}
+                      onClick={() =>
+                        setMonths((m) => Math.min(monthsCap, m + 1))
+                      }
+                    >
+                      <IconPlus className="size-3.5" />
                     </Button>
                   </div>
-                ) : (
-                  <p className="text-xs text-muted-foreground">
-                    {t("billing.extend.switchToAnnualUnavailable")}
-                  </p>
-                ))}
-            </div>
+
+                  {!pricesPending && newPeriodEndMonths && (
+                    <p className="text-xs text-muted-foreground">
+                      {t("billing.extend.renewsOn", {
+                        date: formatDate(newPeriodEndMonths),
+                      })}{" "}
+                      ·{" "}
+                      {t("billing.extend.subtotal", {
+                        amount: formatMoney(
+                          monthsSubtotal,
+                          subscription.currency
+                        ),
+                      })}{" "}
+                      {t("billing.extend.plusTax")}
+                    </p>
+                  )}
+
+                  {blocks >= 1 && (
+                    <p className="text-xs text-muted-foreground">
+                      {remainder > 0
+                        ? t("billing.extend.tieredBreakdownWithRemainder", {
+                            blocks,
+                            remainder,
+                          })
+                        : t("billing.extend.tieredBreakdownBlocksOnly", {
+                            blocks,
+                          })}
+                    </p>
+                  )}
+
+                  {monthsSavings > 0 && (
+                    <p className="text-xs font-medium text-emerald-600 dark:text-emerald-500">
+                      {t("billing.extend.savingsNote", {
+                        amount: formatMoney(
+                          monthsSavings,
+                          subscription.currency
+                        ),
+                        percent: monthsSavingsPercent,
+                      })}
+                    </p>
+                  )}
+
+                  {months === 12 && switchToAnnualEligible && (
+                    <div className="flex flex-col gap-1.5 rounded-md border border-dashed p-2.5">
+                      <p className="text-xs text-muted-foreground">
+                        {t("billing.extend.exactlyTwelveNudge")}
+                      </p>
+                      <Button
+                        type="button"
+                        variant="link"
+                        size="sm"
+                        className="h-auto self-start p-0 text-xs"
+                        disabled={pricesPending}
+                        onClick={() => {
+                          setMode("annual")
+                          setStep("review")
+                        }}
+                      >
+                        {t("billing.extend.switchToAnnual")}
+                      </Button>
+                    </div>
+                  )}
+
+                  {blocks >= 1 && months !== 12 && switchToAnnualEligible && (
+                    <p className="text-xs text-muted-foreground">
+                      {t("billing.extend.cycleStaysMonthly")}
+                    </p>
+                  )}
+
+                  {months >= monthsCap && (
+                    <p className="text-xs text-muted-foreground">
+                      {t("billing.extend.maxReachedWarning")}
+                    </p>
+                  )}
+                </div>
+
+                {canSwitchToAnnual &&
+                  (switchToAnnualEligible ? (
+                    <div className="flex flex-col gap-2 rounded-md border p-3">
+                      <p className="text-sm font-medium">
+                        {t("billing.extend.switchToAnnualTitle")}
+                      </p>
+                      <p className="text-sm text-muted-foreground">
+                        {t("billing.extend.switchToAnnualDescription")}
+                      </p>
+                      {!pricesPending && newPeriodEndAnnual && (
+                        <p className="text-xs text-muted-foreground">
+                          {t("billing.extend.renewsOn", {
+                            date: formatDate(newPeriodEndAnnual),
+                          })}{" "}
+                          ·{" "}
+                          {t("billing.extend.subtotal", {
+                            amount: formatMoney(
+                              annualSubtotal,
+                              subscription.currency
+                            ),
+                          })}{" "}
+                          {t("billing.extend.plusTax")}
+                        </p>
+                      )}
+                      {annualSavings > 0 && (
+                        <p className="text-xs font-medium text-emerald-600 dark:text-emerald-500">
+                          {t("billing.extend.savingsNote", {
+                            amount: formatMoney(
+                              annualSavings,
+                              subscription.currency
+                            ),
+                            percent: annualSavingsPercent,
+                          })}
+                        </p>
+                      )}
+                      <p className="text-xs text-muted-foreground">
+                        {t("billing.extend.switchToAnnualCycleChangeNote")}
+                      </p>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="self-start"
+                        disabled={pricesPending}
+                        onClick={() => {
+                          setMode("annual")
+                          setStep("review")
+                        }}
+                      >
+                        {t("billing.extend.switchToAnnual")}
+                      </Button>
+                    </div>
+                  ) : (
+                    <p className="text-xs text-muted-foreground">
+                      {t("billing.extend.switchToAnnualUnavailable")}
+                    </p>
+                  ))}
+              </div>
+            )}
 
             <DialogFooter>
               <Button
+                disabled={pricesPending}
                 onClick={() => {
                   setMode("months")
                   setStep("review")

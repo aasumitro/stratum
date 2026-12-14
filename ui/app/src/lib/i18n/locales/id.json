@@ -1509,6 +1509,7 @@
       "noChargeToday": "Tidak ada biaya hari ini.",
       "prorationExplainer": "Sisa nilai Anda dikonversi menjadi waktu: akhir periode baru {{newDate}} (sebelumnya {{oldDate}}).",
       "nextInvoiceTotalNote": "Ditagihkan pada faktur berikutnya.",
+      "previewUnavailable": "Gagal memuat pratinjau harga.",
       "discountLabel": "Diskon",
       "totalLabel": "Total",
       "voidsPendingInvoiceTitle": "Anda memiliki faktur yang belum dibayar.",
@@ -1680,6 +1681,13 @@
       "scheduledCancelTitle": "Pembatalan dijadwalkan",
       "scheduledCancelDescription": "Langganan Anda tetap aktif hingga {{date}} dan tidak akan diperpanjang.",
       "scheduledCancelUndo": "Batalkan penjadwalan pembatalan"
+    },
+    "resumePlan": {
+      "title": "Pilih paket untuk melanjutkan",
+      "description": "Paket {{plan}} Anda tidak lagi ditawarkan. Pilih paket untuk melanjutkan: Lanjutkan menerbitkan tagihan sesuai harganya, dan langganan Anda aktif kembali setelah tagihan dibayar.",
+      "noPlans": "Tidak ada paket yang ditawarkan untuk siklus penagihan ini.",
+      "lowerNote": "Paket ini lebih rendah dari paket Anda saat ini. Lanjutkan ke penurunan paket untuk memilih anggota yang dipertahankan, lalu lanjutkan langganan dengan paket ini.",
+      "confirm": "Lanjutkan dengan paket ini"
     },
     "managedByNote": "Tindakan penagihan dikelola oleh pemilik organisasi.",
     "pendingChanges": {

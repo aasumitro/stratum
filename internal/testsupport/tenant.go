@@ -28,12 +28,12 @@ type TwoOrgs struct {
 }
 
 // SeedTwoOrgs creates two organizations with distinct owners, each seeded
-// directly via SQL following organization/service_member_limit_race_test.go's
-// insertRaceTestOrg pattern. Does not provision a billing subscription —
-// billing-scoped routes need one (see billing/repository_test.go's
-// setupBillingTest + mod.Worker.HandleOrganizationCreated), and only
-// billing's own test files import the billing module, so that provisioning
-// stays there rather than making this shared package depend on billing.
+// directly via SQL following the organization tests' insertRaceTestOrg
+// pattern. Does not provision a billing subscription — billing-scoped routes
+// need one (see the billing tests' setupBillingTest +
+// mod.Worker.HandleOrganizationCreated), and only billing's own test files
+// import the billing module, so that provisioning stays there rather than
+// making this shared package depend on billing.
 func SeedTwoOrgs(t *testing.T, pool *pgxpool.Pool) TwoOrgs {
 	t.Helper()
 	ownerA := "ct_owner_a_" + uuid.New().String()

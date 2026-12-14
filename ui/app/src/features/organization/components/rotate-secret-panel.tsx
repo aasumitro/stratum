@@ -13,7 +13,7 @@ interface Props {
 }
 
 // Same shown-once + "I've stored it" pattern as WebhookFormPanel's create
-// flow, and the same slide-over slot (webhooks-panel.tsx renders this or
+// flow, and the same slide-over slot (WebhooksPanel renders this or
 // WebhookFormPanel, never both) — rotation is a 24h dual-validity grace
 // window, the previous secret keeps verifying alongside the new one
 // server-side.

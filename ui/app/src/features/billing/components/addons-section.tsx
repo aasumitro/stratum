@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Badge } from "@/components/ui/badge"
 import { ConfirmationDialog } from "@/components/shared/confirmation-dialog"
+import { ErrorState } from "@/components/shared/error-state"
 import { AddAddonsDialog } from "@/features/organization/components/add-addons-dialog"
 import { ReviewChangesDialog } from "@/features/billing/components/review-changes-dialog"
 import { OverageWarningCard } from "@/features/billing/components/overage-warning-card"
@@ -22,10 +23,12 @@ import {
   usePaymentLinks,
 } from "@/features/billing/hooks"
 import { usePermissions } from "@/hooks/use-permissions"
+import { parseApiError } from "@/lib/api/error"
 import {
   formatPrice,
   computeAmendmentDiff,
   applyAmendmentDiff,
+  isQueryUnavailable,
   paymentInProgress,
   processingInvoiceIds,
 } from "@/features/billing/utils"
@@ -34,15 +37,7 @@ import {
   scheduledChangeDate,
   scheduledChangeLocked,
 } from "@/features/billing/scheduled-change"
-
-function formatDate(s?: string) {
-  if (!s) return "—"
-  return new Date(s).toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  })
-}
+import { formatDate } from "@/lib/format"
 
 interface Props {
   organizationId: string
@@ -63,20 +58,29 @@ export function AddonsSection({ organizationId }: Props) {
     AmendmentChange[]
   >([])
 
-  const { data: catalogData, isLoading: catalogLoading } =
-    useOrgAddonsCatalog(organizationId)
-  const { data: attachedData, isLoading: attachedLoading } =
-    useAttachedAddons(organizationId)
-  const { data: subData } = useBillingSubscription(organizationId)
+  const catalogQuery = useOrgAddonsCatalog(organizationId)
+  const attachedQuery = useAttachedAddons(organizationId)
+  const subQuery = useBillingSubscription(organizationId)
+  const { data: catalogData, isPending: catalogLoading } = catalogQuery
+  const { data: attachedData, isPending: attachedLoading } = attachedQuery
+  const { data: subData } = subQuery
   // Backs the pending-payment Pay button below — an addon row only carries
   // pending_invoice_id, not the invoice's own amount/currency PayButton needs.
-  const { data: invoicesData } = useInvoices(organizationId)
+  const invoicesQuery = useInvoices(organizationId)
+  const { data: invoicesData } = invoicesQuery
   const invoicesById = new Map(
     (invoicesData?.data ?? []).map((inv) => [inv.id, inv])
   )
   // While a payment of the subscription is on its way, no other is taken.
-  const { data: linksData, isLoading: linksLoading } =
-    usePaymentLinks(organizationId)
+  const linksQuery = usePaymentLinks(organizationId)
+  const { data: linksData, isPending: linksLoading } = linksQuery
+  const unavailable = [
+    catalogQuery,
+    attachedQuery,
+    subQuery,
+    invoicesQuery,
+    linksQuery,
+  ].filter(isQueryUnavailable)
   const payBlocked = paymentInProgress(
     invoicesData?.data ?? [],
     processingInvoiceIds(linksData?.data ?? [])
@@ -136,6 +140,26 @@ export function AddonsSection({ organizationId }: Props) {
           {[1, 2].map((i) => (
             <Skeleton key={i} className="h-8 w-full" />
           ))}
+        </CardContent>
+      </Card>
+    )
+  }
+
+  if (unavailable.length) {
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle>{t("billing.addons.title")}</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <ErrorState
+            message={parseApiError(
+              unavailable[0].error,
+              t("errors.stateDefaultMessage")
+            )}
+            onRetry={() => unavailable.forEach((q) => void q.refetch())}
+            retrying={unavailable.some((q) => q.isFetching)}
+          />
         </CardContent>
       </Card>
     )

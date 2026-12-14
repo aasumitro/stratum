@@ -13,7 +13,7 @@ import (
 // queryTracer implements pgx.QueryTracer. It always attaches to the pool
 // (see NewPostgresPool) and reads from whatever TracerProvider otel.Setup
 // registered globally — a no-op provider when telemetry is disabled, same
-// pattern platform/cache/redis.go uses for redisotel. data.SQL is the
+// pattern cache.NewClient uses for redisotel. data.SQL is the
 // parameterized query text (placeholders, not bound values), so no
 // argument values ever reach a span attribute.
 type queryTracer struct {

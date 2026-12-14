@@ -7,15 +7,6 @@ export interface Country {
   created_at: string
 }
 
-export interface Currency {
-  code: string
-  name: string
-  symbol: string
-  decimal_places: number
-  active: boolean
-  created_at: string
-}
-
 export interface PlanPrices {
   monthly: number
   yearly: number

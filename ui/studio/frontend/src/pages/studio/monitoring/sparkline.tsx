@@ -1,5 +1,6 @@
 import type { MonitorLog } from "../../../../bindings/github.com/aasumitro/stratum/studio/app/models.js"
-import { formatLatency, statusStyle, timeAgo } from "./utils"
+import { timeAgo } from "../components/table-utils"
+import { formatLatency, statusStyle } from "./utils"
 
 export function Sparkline({ history }: { history: MonitorLog[] }) {
   const sorted = [...history].reverse()

@@ -12,11 +12,10 @@ import (
 
 // --- catalog (plans, features, addons) ---
 //
-// billing owns billing.plans/features/addons/plan_features/addon_features —
-// moved here from the reference module, which used to query these tables
-// directly across a schema boundary it didn't own. None of these tables
-// have RLS enabled, so every method below runs against the shared pool,
-// same as the reference module used before.
+// billing owns billing.plans/features/addons/plan_features/addon_features;
+// other modules read them through contracts.CatalogReader. None of these
+// tables have RLS enabled, so every method below runs against the shared
+// pool.
 
 type planRecord struct {
 	ID           string                          `json:"id"`
@@ -139,8 +138,8 @@ type planFeatureSet struct {
 
 // loadPlanFeaturesBatch is the batched counterpart to loadPlanFeatures —
 // resolves every plan's features in one query instead of one query per
-// plan (the N+1 listPlans used to have), grouped by plan_id in Go. Same
-// aggregation shape as addonLimitDeltas elsewhere in this file.
+// plan, grouped by plan_id in Go. Same aggregation shape as
+// addonLimitDeltas elsewhere in this file.
 func (r *repository) loadPlanFeaturesBatch(
 	ctx context.Context, q db.Querier, planIDs []string,
 ) (map[string]planFeatureSet, error) {
@@ -268,25 +267,35 @@ func (r *repository) listPlans(ctx context.Context, q db.Querier) ([]planRecord,
 	return out, nil
 }
 
+// findPlanByID finds a plan on sale; findPlanAnyStatus also finds one retired
+// from sale, which the subscriptions still on it keep using.
 func (r *repository) findPlanByID(ctx context.Context, q db.Querier, id string) (*planRecord, error) {
+	return r.findPlan(ctx, q, id, true)
+}
+
+func (r *repository) findPlanAnyStatus(ctx context.Context, q db.Querier, id string) (*planRecord, error) {
+	return r.findPlan(ctx, q, id, false)
+}
+
+func (r *repository) findPlan(ctx context.Context, q db.Querier, id string, onSaleOnly bool) (*planRecord, error) {
 	var p planRecord
 	var pricesJSON []byte
 	err := q.QueryRow(ctx, `
 		SELECT id, name, description, prices, sort_order, active, created_at, updated_at
 		FROM billing.plans
-		WHERE id = $1 AND active = true`, id,
+		WHERE id = $1 AND (active OR NOT $2)`, id, onSaleOnly,
 	).Scan(
 		&p.ID, &p.Name, &p.Description, &pricesJSON,
 		&p.SortOrder, &p.Active, &p.CreatedAt, &p.UpdatedAt,
 	)
 	if err != nil {
-		return nil, fmt.Errorf("billing.findPlanByID: %w", err)
+		return nil, fmt.Errorf("billing.findPlan: %w", err)
 	}
 	_ = json.Unmarshal(pricesJSON, &p.Prices)
 
 	limits, features, configValues, err := r.loadPlanFeatures(ctx, q, id)
 	if err != nil {
-		return nil, fmt.Errorf("billing.findPlanByID: %w", err)
+		return nil, fmt.Errorf("billing.findPlan: %w", err)
 	}
 	p.Limits = limits
 	p.Features = features

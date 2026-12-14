@@ -14,14 +14,14 @@ interface Props {
   /** onboarding's 3-step wizard (Details -> Plan -> Review) renders one
    * section at a time; the "create another organization" sheet renders
    * everything together in one scroll ("all"). Plan applies to every
-   * organization now, not just the first — see use-organization-create-form.ts. */
+   * organization now, not just the first — see useOrganizationCreateForm. */
   section?: "details" | "plan" | "all"
 }
 
 /**
  * Shared name/slug/plan fields for organization creation — rendered
  * inside both the onboarding step and the "create another organization"
- * sheet. See use-organization-create-form.ts for why this is shared.
+ * sheet. See useOrganizationCreateForm for why this is shared.
  */
 export function OrganizationFormFields({ formState, section = "all" }: Props) {
   const { t } = useTranslation()
@@ -173,9 +173,9 @@ export function OrganizationFormFields({ formState, section = "all" }: Props) {
                       >
                         {plans.map((plan) => {
                           // The API always scopes `prices` down to a single,
-                          // server-resolved currency (see usePlans in
-                          // billing/hooks.ts) — read whichever one it sent
-                          // back instead of assuming "USD".
+                          // server-resolved currency (see usePlans) — read
+                          // whichever one it sent back instead of assuming
+                          // "USD".
                           const [currency, prices] = Object.entries(
                             plan.prices
                           )[0] ?? ["USD", undefined]

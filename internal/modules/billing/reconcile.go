@@ -12,33 +12,25 @@ import (
 //
 // The end of a subscription: expireIfDue's only trigger is the
 // SubscriptionCheck scheduled at period/trial end; if that one message is lost
-// or misrouted, the subscription stays live past its paid period with nothing
-// else in the system noticing. This re-enqueues a SubscriptionCheck for every
-// active/trialing/past_due subscription already past its end date, and every one
-// in grace that is due to leave it (its grace over with no processing payment
-// holding it, or cancelled by its owner), so the normal HandleSubscriptionCheck
-// -> expireIfDue path runs and (idempotently) moves it into grace, or ends it and
-// suspends its organization.
+// or misrouted, the subscription stays live past its paid period. This
+// re-enqueues the check for every subscription past its end date and every one
+// in grace that is due to leave it, so HandleSubscriptionCheck runs again
+// (idempotently).
 //
-// A scheduled downgrade or add-on decrease: applying it at its boundary rides
-// on one apply-scheduled message. Once that message dead-letters, only the next
-// renewal payment would queue it again, a full period later, and until then
-// the schedule stays locked: the owner keeps the higher plan at the lower price
-// and cannot change, extend or undo anything. This re-enqueues the apply for
-// every schedule that is due (listDueSchedules); applyScheduledAtBoundary
-// re-checks it under the row lock, so a duplicate does nothing. Each re-send
-// doubles the wait before the next (markScheduleResent: 1h, 2h, ... at most a
-// day), so a schedule that fails on every attempt dead-letters at most once a
-// day after its first day rather than every hour, and still applies on its own
-// within about a day of the cause being fixed. Writing, clearing, applying or
-// moving the schedule resets the wait. The dead-letter queue gauge surfaces it
-// either way.
+// A scheduled downgrade or add-on decrease rides on one apply-scheduled
+// message. Once it dead-letters, only the next renewal payment queues it again,
+// a full period later, and until then the owner keeps the higher plan at the
+// lower price and cannot change, extend or undo anything. This re-enqueues
+// every due schedule (listDueSchedules), backed off by markScheduleResent;
+// applyScheduledAtBoundary re-checks it under the row lock, so a duplicate does
+// nothing. Writing, clearing, applying or moving the schedule resets the
+// backoff. The dead-letter queue gauge surfaces a stuck schedule either way.
 //
-// It does not backfill a missed renewal reminder or auto-invoice: a missed
+// A missed renewal reminder or auto-invoice is not backfilled: a missed
 // reminder is cosmetic, and a missed auto-invoice resolves to "the
-// subscription lapses unpaid", which this sweep then expires correctly.
-// Fire-and-forget, matching the worker's other hourly jobs: an enqueue failure
-// is logged, never propagated.
+// subscription lapses unpaid", which this sweep then expires. Fire-and-forget,
+// matching the worker's other hourly jobs: an enqueue failure is logged, never
+// propagated.
 func (m *Module) ReconcileOverdueSubscriptions(ctx context.Context) {
 	m.svc.reconcileOverdueSubscriptions(ctx)
 }

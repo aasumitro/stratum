@@ -188,22 +188,18 @@ func (w *Worker) forwardDunningNotice(ctx context.Context, body []byte, publishK
 
 // reconcileScheduledCancellation takes the row lock covering this renewal
 // decision and hands the unlocked subscription back to the caller to
-// compose a renewal invoice — unless a cancellation is scheduled: no
-// renewal is invoiced for a period the owner has cancelled, and expireIfDue
-// applies the cancellation when the current period ends. The lock is only
-// held for this decision, not for the invoice/payment-link work that follows
-// in the caller — that work makes a blocking call to Stripe/Xendit, and
-// holding a transaction (and its pooled connection) open across an external
-// HTTP round-trip is the same pool-exhaustion risk this module's billingPay
-// route group already avoids for the interactive pay-invoice endpoint
-// (module.go).
+// compose a renewal invoice, unless a cancellation is scheduled: no renewal
+// is invoiced for a period the owner has cancelled, and expireIfDue applies
+// the cancellation when the period ends. The lock covers only this decision,
+// not the caller's invoice/payment-link work: that work calls Stripe/Xendit,
+// and a transaction held across it risks exhausting the pool, the risk the
+// billingPay route group avoids.
 //
-// Returns (nil, nil) when there is nothing for the caller to do: the
-// subscription wasn't found, isn't active/trialing, the check is stale, or
-// a cancellation is scheduled. Returns (sub, nil) when the caller should
-// proceed to compose an invoice for sub. Returns (nil, err) on failure, in
-// which case the transaction rolled back and nothing changed — a later
-// redelivery of the same event retries from the same state.
+// Returns (nil, nil) when there is nothing to do: the subscription wasn't
+// found, isn't active/trialing, the check is stale, or a cancellation is
+// scheduled. Returns (sub, nil) when the caller should invoice sub. Returns
+// (nil, err) on failure: the transaction rolled back, so a redelivery of the
+// event retries from the same state.
 func (w *Worker) reconcileScheduledCancellation(
 	ctx context.Context, check events.SubscriptionCheck,
 ) (*subscriptionRecord, error) {
@@ -300,7 +296,7 @@ func (w *Worker) HandleCoveredResume(ctx context.Context, body []byte) error {
 			"subscription_id", check.SubscriptionID)
 		return nil
 	}
-	_, err = w.svc.resumeSubscription(ctx, check.SubjectType, check.SubjectID, changedBySystem)
+	_, err = w.svc.resumeSubscription(ctx, check.SubjectType, check.SubjectID, changedBySystem, nil)
 	var appErr *apperr.Error
 	if errors.As(err, &appErr) && appErr.Kind != apperr.KindInternal {
 		slog.WarnContext(ctx, "billing.HandleCoveredResume: not resumed", "subscription_id", check.SubscriptionID, "error", err)

@@ -85,10 +85,9 @@ func (m *Module) Consumers(mqConn *messaging.Connection, log *slog.Logger) []*me
 			PrefetchCount: 1,
 		}, m.Worker.HandleWebhookRetry, log),
 
-		// organization: purge a deleted organization's logo from storage —
-		// moved off the synchronous DELETE /organizations/:id request path,
-		// same retry/DLQ settings as the billing/notification consumers of
-		// this same event.
+		// organization: purge a deleted organization's logo from storage, off
+		// the DELETE /organizations/:id request path, with the same retry/DLQ
+		// settings as the billing/notification consumers of this event.
 		messaging.NewConsumer(mqConn, messaging.ConsumerSpec{
 			Exchange: messaging.ExchangeSpec{Name: events.ExchangeOrganization},
 			Queue: messaging.QueueSpec{

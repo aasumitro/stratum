@@ -17,8 +17,9 @@ import (
 )
 
 // Providers holds the three SDK providers plus the slog.Handler bridge
-// that internal/platform/logger uses to build the process logger. main.go
-// holds this only long enough to wire logger.New(...) and defer Shutdown.
+// that internal/platform/logger uses to build the process logger. Its
+// caller holds this only long enough to wire logger.New(...) and defer
+// Shutdown.
 type Providers struct {
 	Tracer *sdktrace.TracerProvider
 	Meter  *metric.MeterProvider
@@ -74,9 +75,9 @@ func Setup(
 	}
 
 	// Every outbound HTTP call (Supabase admin API, storage) gets a client
-	// span for free — neither internal/modules/account/service.go nor
-	// internal/platform/storage sets a custom Transport, so both fall back
-	// to this package-level default at request time.
+	// span for free — neither the account module's Supabase admin client
+	// nor internal/platform/storage sets a custom Transport, so both fall
+	// back to this package-level default at request time.
 	http.DefaultTransport = otelhttp.NewTransport(http.DefaultTransport)
 
 	meterProvider, err := newMeterProvider(ctx, isLocal, cfg.CollectorURL, res)

@@ -25,6 +25,7 @@ import type {
   InvoicePreview,
   DowngradeResult,
   CancelReason,
+  BillingCycle,
 } from "@/types/billing"
 import type { Plan, Feature, Addon } from "@/types/reference"
 
@@ -38,7 +39,7 @@ export function useBillingSubscription(organizationId: string) {
     // webhook — refetch on window focus (overriding the app-wide dev-mode
     // suppression) so returning to this tab after paying shows the result
     // without a manual reload.
-    options: { retry: false, refetchOnWindowFocus: true },
+    options: { refetchOnWindowFocus: true },
   })
 }
 
@@ -46,7 +47,7 @@ export function useInvoices(organizationId: string, enabled = true) {
   return useHTTPQuery<Invoice[]>({
     queryKey: queryKeys.billing.invoices(organizationId),
     url: API.billing(organizationId, "invoices"),
-    options: { retry: false, enabled, refetchOnWindowFocus: true },
+    options: { enabled, refetchOnWindowFocus: true },
   })
 }
 
@@ -54,7 +55,6 @@ export function usePayments(organizationId: string) {
   return useHTTPQuery<Payment[]>({
     queryKey: queryKeys.billing.payments(organizationId),
     url: API.billing(organizationId, "payments"),
-    options: { retry: false },
   })
 }
 
@@ -62,7 +62,7 @@ export function useBillingHistory(organizationId: string, enabled = true) {
   return useHTTPQuery<SubscriptionHistory[]>({
     queryKey: queryKeys.billing.history(organizationId),
     url: API.billing(organizationId, "history"),
-    options: { retry: false, enabled },
+    options: { enabled },
   })
 }
 
@@ -70,7 +70,6 @@ export function useUsage(organizationId: string) {
   return useHTTPQuery<UsageMetric[]>({
     queryKey: queryKeys.billing.usage(organizationId),
     url: API.billing(organizationId, "usage"),
-    options: { retry: false },
   })
 }
 
@@ -130,7 +129,7 @@ export function useAttachedAddons(organizationId: string) {
     // checkout tab, same as useBillingSubscription/useInvoices — refetch on
     // window focus so returning here after paying shows pending_quantity
     // folded into quantity without a manual reload.
-    options: { retry: false, refetchOnWindowFocus: true },
+    options: { refetchOnWindowFocus: true },
   })
 }
 
@@ -150,7 +149,7 @@ export function useInvoicePreview(
   return useHTTPQuery<InvoicePreview>({
     queryKey: [...queryKeys.billing.preview(organizationId), plan, cycle],
     url: `${API.billing(organizationId, "preview")}${qs ? `?${qs}` : ""}`,
-    options: { retry: false, enabled },
+    options: { enabled },
   })
 }
 
@@ -158,7 +157,7 @@ export function useEligibleCoupons(organizationId: string, enabled = true) {
   return useHTTPQuery<Coupon[]>({
     queryKey: [...queryKeys.billing.subscription(organizationId), "coupons"],
     url: API.billing(organizationId, "coupons"),
-    options: { retry: false, enabled },
+    options: { enabled },
   })
 }
 
@@ -168,7 +167,7 @@ export function useEligibleCouponsForNewOrg(enabled = true) {
   return useHTTPQuery<Coupon[]>({
     queryKey: queryKeys.billing.eligibleCouponsForNewOrg(),
     url: API.eligibleCouponsForNewOrg(),
-    options: { retry: false, enabled },
+    options: { enabled },
   })
 }
 
@@ -233,10 +232,14 @@ export function useCancelSubscription(organizationId: string) {
   })
 }
 
+// Resume takes a plan and cycle only to move off a plan retired from sale.
 export function useResumeSubscription(organizationId: string) {
   const queryClient = useQueryClient()
   const { t } = useTranslation()
-  return useHTTPActionPost<Subscription>({
+  return useHTTPActionPost<
+    Subscription,
+    { plan: string; cycle: BillingCycle } | void
+  >({
     url: API.billing(organizationId, "resume"),
     timeout: PROVIDER_REQUEST_TIMEOUT_MS,
     options: {
@@ -257,6 +260,10 @@ export function useResumeSubscription(organizationId: string) {
         // paid; refetch invoices so the banner switches to paying it.
         void queryClient.invalidateQueries({
           queryKey: queryKeys.billing.invoices(organizationId),
+        })
+        // A Resume that moves off a retired plan records the plan change.
+        void queryClient.invalidateQueries({
+          queryKey: queryKeys.billing.history(organizationId),
         })
       },
       onError: (error) =>
@@ -464,7 +471,7 @@ export function usePaymentLinks(organizationId: string, enabled = true) {
   return useHTTPQuery<PaymentLink[]>({
     queryKey: queryKeys.billing.paymentLinks(organizationId),
     url: API.billing(organizationId, "payment-links"),
-    options: { retry: false, enabled },
+    options: { enabled },
   })
 }
 
@@ -472,7 +479,6 @@ export function useBillingFeatures(organizationId: string) {
   return useHTTPQuery<Entitlement[]>({
     queryKey: [...queryKeys.billing.subscription(organizationId), "features"],
     url: API.billing(organizationId, "features"),
-    options: { retry: false },
   })
 }
 

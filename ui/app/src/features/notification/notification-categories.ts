@@ -97,12 +97,6 @@ export const EVENT_TYPE_CATEGORY: Record<string, NotificationCategory> = {
   webhook_auto_disabled: "organization",
 }
 
-export function channelsInCategory(category: NotificationCategory): string[] {
-  return Object.keys(CHANNEL_CATEGORY).filter(
-    (k) => CHANNEL_CATEGORY[k] === category
-  )
-}
-
 export function eventTypesInCategory(category: NotificationCategory): string[] {
   return Object.keys(EVENT_TYPE_CATEGORY).filter(
     (k) => EVENT_TYPE_CATEGORY[k] === category

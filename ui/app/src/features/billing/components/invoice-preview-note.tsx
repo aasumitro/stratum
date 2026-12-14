@@ -1,16 +1,8 @@
 import { useTranslation } from "react-i18next"
+import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
-import { formatMoney } from "@/lib/format"
+import { formatDate, formatMoney } from "@/lib/format"
 import type { InvoicePreview } from "@/types/billing"
-
-function formatDate(s?: string) {
-  if (!s) return "—"
-  return new Date(s).toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  })
-}
 
 interface Props {
   preview?: InvoicePreview | null
@@ -30,6 +22,9 @@ interface Props {
    * opposite.
    */
   hasPendingInvoice?: boolean
+  /** The preview query failed with nothing loaded: offer a retry, not a skeleton. */
+  unavailable?: boolean
+  onRetry?: () => void
 }
 
 // Shared by every place that previews a plan/cycle change's commercial
@@ -49,11 +44,22 @@ export function InvoicePreviewNote({
   className,
   planName,
   hasPendingInvoice,
+  unavailable,
+  onRetry,
 }: Props) {
   const { t } = useTranslation()
   return (
     <div className={className ?? "rounded-lg bg-muted p-3 text-sm"}>
-      {loading || !preview ? (
+      {unavailable && !loading ? (
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-muted-foreground">
+            {t("billing.plans.previewUnavailable")}
+          </span>
+          <Button variant="outline" size="sm" onClick={onRetry}>
+            {t("errors.tryAgain")}
+          </Button>
+        </div>
+      ) : loading || !preview ? (
         <Skeleton className="h-8 w-full" />
       ) : (
         <div className="flex flex-col gap-1.5">

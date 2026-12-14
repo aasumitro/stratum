@@ -23,8 +23,8 @@ import (
 const maxConcurrentSSEStreamsPerSubject = 3
 
 // sseSlotTTL and sseSlotRefreshInterval are vars, not consts, so tests can
-// shrink them (see export_test.go) and observe a refresh without waiting
-// out the real multi-minute cadence.
+// shrink them and observe a refresh without waiting out the real
+// multi-minute cadence.
 var (
 	// sseSlotTTL bounds how long an open stream's counter slot survives
 	// without a refresh — see the TTL refresh in streamNotifications below
@@ -55,7 +55,7 @@ func sseOpenKey(subject string) string {
 // ConcurrentSSELimitMiddleware rejects a stream request once the caller
 // already has max notification streams open, tracked via a Redis counter
 // keyed per subject. Only mounted on routes registered with a non-nil Redis
-// client (see module.go), so a Redis error here is an infra hiccup, not a
+// client (see Register), so a Redis error here is an infra hiccup, not a
 // missing dependency — fails open (lets the request through unmetered)
 // rather than blocking streaming over it.
 func ConcurrentSSELimitMiddleware(redisClient *goredis.Client, maxStreams int) gin.HandlerFunc {

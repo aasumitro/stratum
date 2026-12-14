@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { useTranslation } from "react-i18next"
 import { IconRobot, IconUser, IconWebhook } from "@tabler/icons-react"
+import { ErrorState } from "@/components/shared/error-state"
 import { SideDrawer } from "@/components/shared/side-drawer"
 import { StatusBadge } from "@/components/shared/status-badge"
 import { Button } from "@/components/ui/button"
@@ -9,20 +10,16 @@ import {
   useBillingHistory,
   useOrgAddonsCatalog,
 } from "@/features/billing/hooks"
-import { parseAddonChangeMetadata } from "@/features/billing/utils"
-import { capitalize, formatMoney } from "@/lib/format"
+import {
+  isQueryUnavailable,
+  parseAddonChangeMetadata,
+} from "@/features/billing/utils"
+import { parseApiError } from "@/lib/api/error"
+import { capitalize, formatDate, formatMoney } from "@/lib/format"
 import type { SubscriptionHistory } from "@/types/billing"
 import type { Translate } from "@/lib/i18n"
 
 const PAGE_SIZE = 8
-
-function formatDate(s: string) {
-  return new Date(s).toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  })
-}
 
 // One consistent badge for every actor kind — a real user gets a generic
 // person icon rather than initials, matching the system/webhook badges.
@@ -115,8 +112,11 @@ export function SubscriptionHistorySheet({
   onOpenChange,
 }: Props) {
   const { t } = useTranslation()
-  const { data, isLoading } = useBillingHistory(organizationId)
-  const { data: addonsData } = useOrgAddonsCatalog(organizationId)
+  const historyQuery = useBillingHistory(organizationId)
+  const addonsQuery = useOrgAddonsCatalog(organizationId)
+  const { data, isPending: isLoading } = historyQuery
+  const { data: addonsData } = addonsQuery
+  const unavailable = [historyQuery, addonsQuery].filter(isQueryUnavailable)
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE)
   const history = data?.data ?? []
   const visible = history.slice(0, visibleCount)
@@ -138,6 +138,15 @@ export function SubscriptionHistorySheet({
             <Skeleton key={i} className="h-16 w-full" />
           ))}
         </div>
+      ) : unavailable.length ? (
+        <ErrorState
+          message={parseApiError(
+            unavailable[0].error,
+            t("errors.stateDefaultMessage")
+          )}
+          onRetry={() => unavailable.forEach((q) => void q.refetch())}
+          retrying={unavailable.some((q) => q.isFetching)}
+        />
       ) : !history.length ? (
         <p className="py-4 text-sm text-muted-foreground">
           {t("billing.history.noHistory")}

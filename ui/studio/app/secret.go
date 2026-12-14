@@ -14,8 +14,8 @@ const keyringService = "stratum-studio"
 
 // projectSecrets is the DSN bundle stored under one keychain entry per
 // project. StatsToken is the project API's STATS_TOKEN — sent back as
-// X-Stats-Token when polling /health/stats (see health.go's StatsToken gate
-// on the API side).
+// X-Stats-Token when polling /health/stats (the API's verifyStatsToken
+// gate).
 type projectSecrets struct {
 	DB         string `json:"db"`
 	MQ         string `json:"mq"`

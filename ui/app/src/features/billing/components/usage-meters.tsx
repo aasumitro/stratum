@@ -2,19 +2,15 @@ import { useTranslation } from "react-i18next"
 import { IconUsers, IconChartBar } from "@tabler/icons-react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
+import { ErrorState } from "@/components/shared/error-state"
 import { useUsage, useBillingFeatures } from "@/features/billing/hooks"
+import { isQueryUnavailable } from "@/features/billing/utils"
+import { parseApiError } from "@/lib/api/error"
 import { cn } from "@/lib/ui"
+import { formatDate } from "@/lib/format"
 
 const METRIC_ICON: Record<string, typeof IconUsers> = {
   members: IconUsers,
-}
-
-function formatDate(s: string) {
-  return new Date(s).toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  })
 }
 
 function formatMetricValue(value: number): string {
@@ -33,9 +29,12 @@ interface Props {
  */
 export function UsageMeters({ organizationId }: Props) {
   const { t } = useTranslation()
-  const { data: entitlementsData, isLoading: entitlementsLoading } =
-    useBillingFeatures(organizationId)
-  const { data: usageData } = useUsage(organizationId)
+  const entitlementsQuery = useBillingFeatures(organizationId)
+  const usageQuery = useUsage(organizationId)
+  const { data: entitlementsData, isPending: entitlementsLoading } =
+    entitlementsQuery
+  const { data: usageData } = usageQuery
+  const unavailable = [entitlementsQuery, usageQuery].filter(isQueryUnavailable)
 
   const metered = (entitlementsData?.data ?? []).filter(
     (e) => e.type === "metered"
@@ -56,6 +55,15 @@ export function UsageMeters({ organizationId }: Props) {
               <Skeleton key={i} className="h-16 w-full" />
             ))}
           </div>
+        ) : unavailable.length ? (
+          <ErrorState
+            message={parseApiError(
+              unavailable[0].error,
+              t("errors.stateDefaultMessage")
+            )}
+            onRetry={() => unavailable.forEach((q) => void q.refetch())}
+            retrying={unavailable.some((q) => q.isFetching)}
+          />
         ) : !metered.length ? (
           <p className="text-sm text-muted-foreground">
             {t("billing.usage.noUsage")}

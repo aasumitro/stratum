@@ -96,7 +96,7 @@ func (s *service) reissuePendingRenewal(ctx context.Context, sub *subscriptionRe
 // issueRenewalAndNotify issues sub's renewal (priced by issuePeriodInvoice) and
 // tells the owner, when there is something to pay.
 func (s *service) issueRenewalAndNotify(ctx context.Context, sub *subscriptionRecord) error {
-	planInfo, err := s.planCatalog(ctx, sub.Plan)
+	planInfo, err := s.subscribedPlanCatalog(ctx, sub.Plan)
 	if err != nil {
 		return fmt.Errorf("billing.issueRenewalAndNotify: %w", err)
 	}

@@ -91,25 +91,20 @@ func scopeAddonPrice(a *attachedAddonRecord, currency string) *attachedAddonReco
 }
 
 // attachAddon attaches a new addon, or changes the quantity of one already
-// attached. Trialing subscriptions apply every change immediately, matching
-// today's behavior — trials have no paid period to protect and no revenue
-// at stake either way. Active/past_due/grace/expired subscriptions apply a
-// decrease by deferring it to renewal (never reducing entitlement
-// mid-period), same as before, but an increase — a brand-new attach or a
-// further bump on one already paid for — no longer applies immediately:
-// it gates the higher quantity on a day-prorated invoice's payment
-// (requestAddonIncrease), closing the revenue-collection gap where a raised
-// limit used to take effect with nothing billed until whatever invoice
-// happened next, up to a full cycle away. Whatever was priced from the old quantity
-// is reissued or dropped once the new one is live (repriceAfterAddonChange). In
+// attached. Trialing subscriptions apply every change immediately: a trial
+// has no paid period to protect and no revenue at stake. Active, past_due,
+// grace and expired subscriptions defer a decrease to renewal (never reducing
+// entitlement mid-period), and gate an increase (a brand-new attach or a
+// further bump on one already paid for) on a day-prorated invoice's payment
+// (requestAddonIncrease), so a raised limit never takes effect with nothing
+// billed until the next invoice. Whatever was priced from the old quantity is
+// reissued or dropped once the new one is live (repriceAfterAddonChange). In
 // grace an increase waits until the overdue renewal is paid.
 //
-// The lock-through-decision sequence runs inside its own transaction rather
-// than the group-level RLS transaction attachAddon's route used to run
-// under (module.go moved this route to the RLS-free group): the increase
-// path's payment-link creation is a blocking provider HTTP call, and the
-// existing convention (extendSubscription, activateTrialNow) is to never
-// hold a pooled DB connection open across one — see requestAddonIncrease.
+// The lock-through-decision sequence runs in its own transaction, not an RLS
+// group transaction (Register mounts this route outside the RLS group): the
+// increase path's payment-link call blocks on the provider, and no pooled DB
+// connection is held open across one (see requestAddonIncrease).
 func (s *service) attachAddon(ctx context.Context, organizationID, addonID string, quantity int, changedBy string) (*attachedAddonRecord, error) {
 	addonInfo, err := s.addonCatalog(ctx, addonID)
 	if err != nil {
@@ -350,7 +345,7 @@ func (s *service) repriceAfterAddonChange(ctx context.Context, sub *subscription
 	if !pending[invoiceKindSubscription] {
 		return nil
 	}
-	planInfo, err := s.planCatalog(ctx, sub.Plan)
+	planInfo, err := s.subscribedPlanCatalog(ctx, sub.Plan)
 	if err != nil {
 		return fmt.Errorf("billing.repriceAfterAddonChange: %w", err)
 	}
@@ -373,7 +368,7 @@ func (s *service) repriceAfterAddonChange(ctx context.Context, sub *subscription
 // (computeCouponDiscount/applyInvoiceCharges), and creates the gating
 // invoice + line item — all inside the caller's transaction. The addon's
 // live quantity is deliberately not touched here; it only moves once
-// handleWebhook confirms this invoice paid (service_webhook.go).
+// handleWebhook confirms this invoice paid.
 func (s *service) requestAddonIncrease(
 	ctx context.Context, tx db.Querier,
 	sub *subscriptionRecord, addonID string, addonInfo *contracts.AddonInfo,
@@ -595,6 +590,11 @@ func (s *service) undoScheduledAddonQuantityChange(
 func (s *service) listAddons(ctx context.Context, organizationID string) ([]attachedAddonRecord, error) {
 	sub, err := s.repo.findSubscriptionBySubject(ctx, s.querier(ctx), subjectTypeOrganization, organizationID)
 	if err != nil {
+		// The worker provisions the subscription after organization.created,
+		// so a new organization has none for a while: nothing is attached yet.
+		if errors.Is(err, pgx.ErrNoRows) {
+			return []attachedAddonRecord{}, nil
+		}
 		return nil, apperr.Internal("ADDONS_FETCH_FAILED", "failed to list addons", err)
 	}
 	addons, err := s.repo.listAttachedAddonsWithPricing(ctx, s.querier(ctx), sub.ID)
@@ -609,8 +609,8 @@ func (s *service) listAddons(ctx context.Context, organizationID string) ([]atta
 
 // listAddonsCatalog is the existing-subscription counterpart to
 // reference.listAddons (unattached catalog options, not what's already on
-// the subscription) — see listPlansCatalog (service_subscription.go) for the
-// same rationale applied to plans.
+// the subscription) — see listPlansCatalog for the same rationale applied to
+// plans.
 func (s *service) listAddonsCatalog(ctx context.Context, organizationID string) ([]contracts.AddonInfo, error) {
 	sub, err := s.getSubscription(ctx, subjectTypeOrganization, organizationID)
 	if err != nil {

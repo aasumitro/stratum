@@ -1,3 +1,4 @@
+import { isRefusal } from "@/lib/api/error"
 import type {
   AttachedAddon,
   BillingCycle,
@@ -5,12 +6,11 @@ import type {
   PaymentLink,
 } from "@/types/billing"
 
-// AddonChangeMetadata mirrors the backend's addonChangeMetadata
-// (service_addon.go) — the shape of subscription_history.metadata for every
-// "addon_change" row. pending marks the one row that doesn't mean the
-// quantity already changed: requestAddonIncrease's invoice-creation row
-// records a quantity increase that's only requested, gated on that
-// invoice's payment.
+// AddonChangeMetadata mirrors the backend's addonChangeMetadata — the shape
+// of subscription_history.metadata for every "addon_change" row. pending
+// marks the one row that doesn't mean the quantity already changed:
+// requestAddonIncrease's invoice-creation row records a quantity increase
+// that's only requested, gated on that invoice's payment.
 export interface AddonChangeMetadata {
   addon_id: string
   from_quantity: number
@@ -159,4 +159,16 @@ export function latePaymentOnItsWay(
   processing: Set<string>
 ): boolean {
   return invoices.some((i) => isPeriodBackingInvoice(i) && processing.has(i.id))
+}
+
+// A query that failed in a way that says nothing about the data (an outage, a
+// server error), with nothing cached to show. A refusal (401/403/404) keeps
+// meaning "nothing here": the API answers an organization with no subscription
+// yet with a 404.
+export function isQueryUnavailable(q: {
+  isError: boolean
+  error: unknown
+  data: unknown
+}): boolean {
+  return q.isError && q.data === undefined && !isRefusal(q.error)
 }

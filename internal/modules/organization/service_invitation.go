@@ -48,8 +48,8 @@ var ErrInviteeAlreadyMember = errors.New("invitee already a member")
 // createInvitation deliberately maps every failure (including
 // ErrPlanLimitReached and ErrInviteeAlreadyMember) to the same generic 500 —
 // matches the pre-migration handler, which never special-cased it here.
-// Both handler_invitation.go's createInvitation and importMembers's own
-// errors.Is checks on these sentinels still resolve correctly through
+// Both the createInvitation handler's and importMembers's own errors.Is
+// checks on these sentinels still resolve correctly through
 // apperr.Unwrap.
 func (s *service) createInvitation(
 	ctx context.Context, organizationID, email, role, invitedBy string,
@@ -208,21 +208,17 @@ func (s *service) acceptInvitation(
 }
 
 // validateInvitationForClaim runs the checks shared by acceptInvitation,
-// previewInvitation, and declineInvitation before any of them act on an
-// invitation: the token must resolve to a real row, the caller's verified
-// email must match the invitation's target address, it must not already be
-// accepted, and it must not have expired. Returns the resolved invitation
-// alongside a non-nil error too (except on ErrInvitationNotFound, where
-// there's no row to return) — callers need inv.Email/inv.OrganizationID to
-// build their own error response.
+// previewInvitation and declineInvitation before any of them act on an
+// invitation: the token resolves to a real row, the caller's verified email
+// matches the invitation's address, and it is neither accepted nor expired.
+// It returns the invitation alongside a non-nil error too (except
+// ErrInvitationNotFound): callers need inv.Email/inv.OrganizationID for
+// their own error response.
 //
-// Any authenticated user could otherwise accept/preview/decline a token
-// issued for a different email — the invitation only ever meant to grant
-// access to the address it was sent to. Fail closed: a caller whose token
+// An invitation grants access only to the address it was sent to, so the
+// random 32-byte token alone is not proof. Fail closed: a caller whose token
 // has no email claim (phone/anonymous/SSO-without-email signups) or an
-// unverified one can't prove they own the invited address, so they're
-// rejected the same as a caller with the wrong email — the random 32-byte
-// token alone isn't treated as sufficient proof.
+// unverified one is rejected the same as a caller with the wrong email.
 func (s *service) validateInvitationForClaim(
 	ctx context.Context, token, email string, emailVerified bool,
 ) (*invitationRecord, error) {

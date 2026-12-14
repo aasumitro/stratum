@@ -19,12 +19,7 @@ import { useMyInvitations } from "@/features/organization/hooks/use-invitations"
 import { useBillingSubscription, usePlans } from "@/features/billing/hooks"
 import { useUpdatePreferences } from "@/features/account/hooks"
 import { queryKeys } from "@/lib/api/keys"
-
-function daysLeft(iso?: string): number {
-  if (!iso) return 0
-  const ms = new Date(iso).getTime() - Date.now()
-  return ms > 0 ? Math.ceil(ms / (1000 * 60 * 60 * 24)) : 0
-}
+import { daysLeft } from "@/lib/format"
 
 // One members + one subscription request per row (N+1) — GET
 // /organizations has no bulk members/plan projection. Fine at "orgs one
@@ -52,7 +47,7 @@ function PlanCell({
   const label = planNames[sub.plan] ?? sub.plan
   const suffix =
     sub.status === "trialing" && sub.trial_end
-      ? ` · ${t("organization.picker.trialDaysLeft", { days: daysLeft(sub.trial_end) })}`
+      ? ` · ${t("organization.picker.trialDaysLeft", { days: daysLeft(sub.trial_end) ?? 0 })}`
       : ""
 
   return <StatusBadge status={sub.status} label={`${label}${suffix}`} />

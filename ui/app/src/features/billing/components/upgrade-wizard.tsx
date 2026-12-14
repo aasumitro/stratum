@@ -20,19 +20,10 @@ import {
   useInvoicePreview,
 } from "@/features/billing/hooks"
 import { usePermissions } from "@/hooks/use-permissions"
-import { formatPrice } from "@/features/billing/utils"
-import { formatMoney } from "@/lib/format"
+import { formatPrice, isQueryUnavailable } from "@/features/billing/utils"
+import { formatDate, formatMoney } from "@/lib/format"
 import type { BillingCycle, InvoicePreview } from "@/types/billing"
 import { InvoicePreviewNote } from "./invoice-preview-note"
-
-function formatDate(s?: string) {
-  if (!s) return "—"
-  return new Date(s).toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  })
-}
 
 function formatLimitValue(value: number): string {
   return value.toLocaleString()
@@ -89,12 +80,14 @@ export function UpgradeWizard({
   const { data: catalogData } = useFeatures()
   const { mutate: changePlan, isPending: changing } =
     useChangePlan(organizationId)
-  const { data: previewData, isFetching: previewLoading } = useInvoicePreview(
+  const previewQuery = useInvoicePreview(
     organizationId,
     targetPlan,
     targetCycle,
     open && (step === "changes" || step === "review")
   )
+  const { data: previewData, isFetching: previewLoading } = previewQuery
+  const previewUnavailable = isQueryUnavailable(previewQuery)
   const preview = previewData?.data
 
   const plans = plansData?.data ?? []
@@ -254,6 +247,8 @@ export function UpgradeWizard({
             currentPeriodEnd={currentPeriodEnd}
             planName={targetPlanInfo?.name ?? targetPlan}
             hasPendingInvoice={hasPendingInvoice}
+            unavailable={previewUnavailable}
+            onRetry={() => void previewQuery.refetch()}
           />
 
           <div className="flex items-start gap-2 py-2">
@@ -280,7 +275,7 @@ export function UpgradeWizard({
             </Button>
             <Button
               onClick={handleConfirm}
-              disabled={changing || previewLoading || !termsAgreed}
+              disabled={changing || previewLoading || !preview || !termsAgreed}
             >
               {changing && (
                 <IconLoader2

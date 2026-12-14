@@ -10,8 +10,8 @@ import { supabase } from "@/lib/auth/supabase"
 import { useMfaFactors } from "@/features/account/hooks"
 import { resolveLandingRouteSafe } from "@/lib/resolve-landing-organization"
 
-// Same fallback chain as the primary sign-in flow (use-sign-in.ts):
-// an explicit pending redirect wins, otherwise fall back to the user's
+// Same fallback chain as the primary sign-in flow (useSignIn): an
+// explicit pending redirect wins, otherwise fall back to the user's
 // resolved landing organization instead of a hardcoded route.
 async function postChallengeRedirect(
   navigate: ReturnType<typeof useNavigate>,

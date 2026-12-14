@@ -1067,6 +1067,16 @@ definitions:
     required:
     - token
     type: object
+  resumeSubscriptionRequest:
+    properties:
+      cycle:
+        enum:
+        - monthly
+        - yearly
+        type: string
+      plan:
+        type: string
+    type: object
   roleRecord:
     properties:
       capabilities:
@@ -3607,6 +3617,8 @@ paths:
         Same catalog as GET /references/plans, but prices are scoped to the
         subscription's own already-fixed currency instead of the caller's GeoIP-resolved
         one — correct for an existing subscription, which never changes currency.
+        When the organization is on a plan retired from sale, that plan is listed too,
+        with active false, so its screens can price it; it is never offered for a change.
       parameters:
       - description: Organization ID
         in: path
@@ -3678,17 +3690,30 @@ paths:
       - billing
   /organizations/{organizationID}/billing/resume:
     post:
+      consumes:
+      - application/json
       description: |-
         Owner only. Issues an invoice for the next period and returns the subscription
         unchanged; it reactivates once that invoice is paid. A repeat request while the
         invoice is still unpaid reuses it instead of issuing another. A coupon covering the
         whole charge reactivates at once, with no invoice.
+        A subscription on a plan retired from sale does not resume on it: the optional body
+        names a plan on sale and a cycle to resume on instead, replacing the plan, any
+        scheduled plan change and an unpaid Resume invoice. A body is accepted only off a
+        retired plan, never names a lower plan (that goes through /downgrade), and needs a
+        verified second factor from an owner with MFA enabled. A Resume invoice issued
+        before the plan was retired is still honored.
       parameters:
       - description: Organization ID
         in: path
         name: organizationID
         required: true
         type: string
+      - description: Plan and cycle to resume on (both or neither)
+        in: body
+        name: body
+        schema:
+          $ref: '#/definitions/resumeSubscriptionRequest'
       produces:
       - application/json
       responses:
@@ -3706,13 +3731,17 @@ paths:
           schema:
             $ref: '#/definitions/Payload'
         "403":
-          description: owner role required
+          description: owner role required, or a plan named without a verified second
+            factor (MFA_REQUIRED)
           schema:
             $ref: '#/definitions/Payload'
         "422":
           description: not cancelled or expired (SUBSCRIPTION_NOT_RESUMABLE), the
-            plan has no price (PLAN_NOT_SELF_SERVICE), the plan is retired (UNKNOWN_PLAN),
-            or the payment of the renewal its end closed is still processing (PAYMENT_PROCESSING)
+            plan has no price in this currency and cycle (PLAN_NOT_SELF_SERVICE),
+            the plan is retired or unknown (UNKNOWN_PLAN), a plan named while the
+            subscription's own is on sale (PLAN_CHANGE_NOT_ALLOWED), a lower plan
+            named (PLAN_CHANGE_IS_DOWNGRADE), a payment is still processing (PAYMENT_PROCESSING),
+            or an invalid body
           schema:
             $ref: '#/definitions/Payload'
       security:

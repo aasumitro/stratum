@@ -1,3 +1,4 @@
+import type { ComponentProps } from "react"
 import { Badge } from "@/components/ui/badge"
 import { cn } from "@/lib/ui"
 
@@ -23,11 +24,22 @@ export function statusBadge(status: string) {
   )
 }
 
-export function billingBadge(billing: string) {
-  if (!billing) return <span className="text-xs text-muted-foreground">—</span>
+type BadgeVariant = ComponentProps<typeof Badge>["variant"]
+
+const BILLING_VARIANT: Record<string, BadgeVariant> = {
+  active: "default",
+  trialing: "secondary",
+  cancelled: "outline",
+  past_due: "destructive",
+  grace: "destructive",
+  expired: "destructive",
+}
+
+export function billingBadge(status: string) {
+  if (!status) return <span className="text-xs text-muted-foreground">—</span>
   return (
-    <Badge variant="secondary" className="text-xs">
-      {billing}
+    <Badge variant={BILLING_VARIANT[status] ?? "outline"} className="text-xs">
+      {status}
     </Badge>
   )
 }

@@ -128,8 +128,8 @@ func (s *service) syncEmail(ctx context.Context, authSub, email string) error {
 		// Best-effort: the webhook route sits outside the HTTP audit middleware
 		// (same as Stripe/Xendit), so this is the only place this change gets
 		// logged. Deliberately not part of this transaction (uses s.pool, not
-		// tx) — same as before this migration, a failed audit-log write
-		// shouldn't roll back the email change itself.
+		// tx): a failed audit-log write must not roll back the email change
+		// itself.
 		if err := s.repo.insertEmailChangeAuditEvent(ctx, s.pool, authSub, oldEmail, email); err != nil {
 			slog.WarnContext(ctx, "account.syncEmail: audit log insert failed", "auth_sub", authSub, "error", err)
 		}

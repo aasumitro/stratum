@@ -207,8 +207,7 @@ func (alwaysFailPublisher) Publish(context.Context, string, string, []byte) erro
 
 // TestIntegration_RelayBatch_PublishFailure_RecordsAttemptAndRetries proves
 // a publish failure leaves the row unpublished with attempts/last_error set
-// (visible to the reconciliation query in docs/12-operations.md), rather
-// than silently dropping it.
+// (visible to a reconciliation query), rather than silently dropping it.
 func TestIntegration_RelayBatch_PublishFailure_RecordsAttemptAndRetries(t *testing.T) {
 	pool := testPool(t)
 	seedOutboxRow(t, pool, "test.will-fail", time.Now().Add(-time.Minute), nil)

@@ -17,15 +17,7 @@ import {
 } from "@/features/billing/utils"
 import type { AttachedAddon } from "@/types/billing"
 import type { Addon } from "@/types/reference"
-
-function formatDate(s?: string) {
-  if (!s) return "—"
-  return new Date(s).toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  })
-}
+import { formatDate } from "@/lib/format"
 
 interface Props {
   open: boolean
@@ -46,11 +38,10 @@ interface Props {
 // status branch, not this dialog, that decides what a given call actually
 // does. This dialog only ever renders for a non-trialing subscription
 // (AddonsSection routes trialing changes through its own immediate-apply
-// confirmation instead) — so "immediate" here no longer means the limit
-// rises on confirm: an increase now creates a day-prorated invoice and only
-// raises the limit once that invoice is paid. The bucket name (and
-// computeAmendmentDiff itself) stays as-is; only this section's copy
-// changed to reflect that.
+// confirmation instead). "Immediate" here does not mean the limit rises on
+// confirm: an increase creates a day-prorated invoice and raises the limit
+// only once that invoice is paid. The bucket keeps computeAmendmentDiff's
+// name.
 export function ReviewChangesDialog({
   open,
   onOpenChange,

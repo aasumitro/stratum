@@ -90,6 +90,7 @@ const (
 	// shared by the immediate-trial path, the schedule-at-renewal path, and
 	// the renewal worker's own apply step.
 	actionDowngrade = "downgrade"
+	actionUpgrade   = "upgrade"
 	// actionGrace is subscription_history.action for entering grace.
 	actionGrace = "grace"
 
@@ -191,13 +192,13 @@ type service struct {
 	taxReader    contracts.CountryTaxReader
 	orgSuspender contracts.OrganizationSuspender
 	// webhookPool is used by exactly one call site, processWebhook's
-	// db.WithTx — see module.go's New for why.
+	// db.WithTx — see New for why.
 	webhookPool *pgxpool.Pool
 }
 
 // findPlanByID/listPlansRecords/listFeaturesRecords/listAddonsRecords/findAddonByID
 // are the repository reads backing both Module's exported CatalogReader
-// methods (module.go, consumed by other modules) and billing's own internal
+// methods (consumed by other modules) and billing's own internal
 // plan/feature/addon lookups (planCatalog/addonCatalog/featureCatalog below)
 // — billing reads its own schema directly rather than through the interface
 // it exports for everyone else.
@@ -224,12 +225,24 @@ func (s *service) findAddonByID(ctx context.Context, id string) (*addonRecord, e
 // planCatalog/plansCatalog/addonCatalog/addonsCatalog/featureCatalog convert
 // repository records to contracts types. They back both billing's own
 // business logic (subscription lifecycle, entitlements, invoicing) and
-// Module's exported CatalogReader methods (module.go) — one path, no
-// duplicate record->contracts conversion.
+// Module's exported CatalogReader methods — one path, no duplicate
+// record->contracts conversion.
 func (s *service) planCatalog(ctx context.Context, id string) (*contracts.PlanInfo, error) {
 	p, err := s.findPlanByID(ctx, id)
 	if err != nil {
 		return nil, fmt.Errorf("billing.planCatalog: %w", err)
+	}
+	return planToInfo(p), nil
+}
+
+// subscribedPlanCatalog is planCatalog for a plan a subscription is already on,
+// or has scheduled: retiring a plan from sale stops new choices of it, while
+// the subscriptions on it keep renewing, pricing and enforcing its limits.
+// planCatalog stays the lookup for a plan being chosen.
+func (s *service) subscribedPlanCatalog(ctx context.Context, id string) (*contracts.PlanInfo, error) {
+	p, err := s.repo.findPlanAnyStatus(ctx, s.querier(ctx), id)
+	if err != nil {
+		return nil, fmt.Errorf("billing.subscribedPlanCatalog: %w", err)
 	}
 	return planToInfo(p), nil
 }

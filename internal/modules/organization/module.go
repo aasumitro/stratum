@@ -50,33 +50,33 @@ func (m *Module) UnsuspendOrganization(ctx context.Context, organizationID strin
 }
 
 // SetCacheInvalidator wires the cache invalidator after construction.
-// Called from main.go after the cached reader is created. Also wired onto
-// svc, not just the handler, so service-layer bulk operations that never
-// go through this module's own HTTP handler (resolveDowngradeOverage,
-// called cross-module from billing) can still invalidate a removed
-// member's cached RBAC role immediately instead of leaving them with
-// stale cached access for up to the cache's TTL.
+// Called from bootstrap after the cached reader is created. Also wired
+// onto svc, not just the handler, so service-layer bulk operations that
+// never go through this module's own HTTP handler
+// (resolveDowngradeOverage, called cross-module from billing) can still
+// invalidate a removed member's cached RBAC role immediately instead of
+// leaving them with stale cached access for up to the cache's TTL.
 func (m *Module) SetCacheInvalidator(inv contracts.OrganizationCacheInvalidator) {
 	m.cacheInval = inv
 	m.svc.cacheInval = inv
 }
 
 // SetBillingReader wires the billing reader after construction to enforce plan limits.
-// Called from main.go after the billing module is created.
+// Called from bootstrap after the billing module is created.
 func (m *Module) SetBillingReader(br contracts.BillingReader) {
 	m.svc.billingReader = br
 }
 
 // SetBillingWriter wires the billing writer after construction to record usage.
-// Called from main.go after the billing module is created.
+// Called from bootstrap after the billing module is created.
 func (m *Module) SetBillingWriter(bw contracts.BillingWriter) {
 	m.svc.billingWriter = bw
 }
 
 // SetStorageClient wires the storage client after construction.
-// Called from main.go after the storage client is created. Also wired onto
-// Worker, not just svc — HandleOrganizationDeleted needs it to purge a
-// deleted organization's logo, and runs in the worker process, which
+// Called from bootstrap after the storage client is created. Also wired
+// onto Worker, not just svc — HandleOrganizationDeleted needs it to purge
+// a deleted organization's logo, and runs in the worker process, which
 // constructs its own storage client (see RunWorker) independently of the
 // API's.
 func (m *Module) SetStorageClient(s *storage.Client) {
@@ -85,8 +85,8 @@ func (m *Module) SetStorageClient(s *storage.Client) {
 }
 
 // SetCatalogReader wires the catalog reader after construction to validate
-// an optional plan on organization creation. Called from main.go after the
-// billing module is created (billing owns the catalog schema).
+// an optional plan on organization creation. Called from bootstrap after
+// the billing module is created (billing owns the catalog schema).
 func (m *Module) SetCatalogReader(r contracts.CatalogReader) {
 	m.svc.catalogReader = r
 }
@@ -102,8 +102,8 @@ func (m *Module) SetCountryResolver(r *geoip.Resolver) {
 }
 
 // SetUserReader wires the user reader after construction to resolve an
-// inviter's email for GET /me/invitations. Called from main.go after the
-// account module is created.
+// inviter's email for GET /me/invitations. Called from bootstrap after
+// the account module is created.
 func (m *Module) SetUserReader(r contracts.UserReader) {
 	m.svc.userReader = r
 }
@@ -265,28 +265,6 @@ func (m *Module) SweepRetention(ctx context.Context, deliveryDays, deletedOrgDay
 }
 
 // Register mounts organization and member routes onto r.
-//
-//	POST   /organizations
-//	GET    /organizations
-//	GET    /organizations/:organizationID
-//	PATCH  /organizations/:organizationID
-//	DELETE /organizations/:organizationID
-//
-//	GET    /organizations/:organizationID/members
-//	POST   /organizations/:organizationID/members
-//	DELETE /organizations/:organizationID/members/:authSub
-//	PATCH  /organizations/:organizationID/members/:authSub/role
-//	POST   /organizations/:organizationID/members/:authSub/suspend
-//	POST   /organizations/:organizationID/members/:authSub/reinstate
-//
-//	GET    /organizations/join/preview — read-only organization + owner details before the caller commits to joining
-//	POST   /organizations/join
-//
-//	GET    /me/invitations         — the caller's own pending invitations, across every organization
-//	GET    /invitations/preview     — read-only invitation details before the caller commits to accepting
-//	POST   /invitations/accept
-//	POST   /invitations/decline     — deletes the invitation, notifies the original inviter in-app
-//	POST   /invitations/request-new — notifies the original inviter, not the requester
 //
 // deps.MFA guards organization deletion, ownership transfer, suspension and
 // every custom role write — an aal2-only gate for users who have MFA enabled,

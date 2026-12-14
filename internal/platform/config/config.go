@@ -1,8 +1,8 @@
 // Package config loads typed application configuration from environment
 // variables. All config lives in one struct so every dependency
 // (db, cache, messaging, http) is constructed from a single source of truth
-// passed explicitly through main.go — never read from os.Getenv() deep
-// inside a module.
+// passed explicitly from RunAPI/RunWorker — never read from os.Getenv()
+// deep inside a module.
 package config
 
 import (
@@ -167,7 +167,7 @@ type AuthConfig struct {
 	// configured JWT expiry. Used by account.revokeAllSessions to size the
 	// per-user revocation epoch's TTL, since that epoch must outlive every
 	// access token that could still be valid when it's written, not just the
-	// token that triggered the revocation (see docs/02-getting-started.md).
+	// token that triggered the revocation.
 	AccessTokenMaxTTL time.Duration `env:"AUTH_ACCESS_TOKEN_MAX_TTL" envDefault:"1h"`
 	ServiceRoleKey    string        `env:"AUTH_SERVICE_ROLE_KEY"`   // Supabase service_role key
 	WebhookSecret     string        `env:"SUPABASE_WEBHOOK_SECRET"` // shared secret header for the auth.users Database Webhook; empty = skip verification
@@ -297,7 +297,7 @@ func validateArchive(c *AuditArchiveConfig, auditRetentionDays int) error {
 
 // envDevelopment is Config.Env's "relax production-only checks" value —
 // bootstrap.EnvDevelopment holds the same string for callers outside this
-// package (api.go/worker.go, which can't import this unexported constant),
+// package (RunAPI/RunWorker, which can't import this unexported constant),
 // but every check inside this package itself (Load's validation, both
 // Require*OutsideDev methods) compares against this local constant instead
 // of repeating the literal.
@@ -310,7 +310,7 @@ const envDevelopment = "development"
 const minAuditRetentionDays = 365
 
 // Load reads environment variables into a Config, returning an error
-// (not a panic) so main.go decides how to fail.
+// (not a panic) so the caller decides how to fail.
 func Load() (*Config, error) {
 	cfg := &Config{}
 	if err := env.Parse(cfg); err != nil {

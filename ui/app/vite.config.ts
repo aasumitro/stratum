@@ -59,8 +59,8 @@ function cspPlugin(env: Record<string, string>): Plugin {
     apply: "build",
     transformIndexHtml(html) {
       // index.html ships its own static CSP meta tag for the dev server
-      // (this plugin doesn't run in dev — see the comment above). Strip it
-      // here so the build ships exactly one CSP, not two overlapping ones.
+      // (this plugin applies only to `vite build`). Strip it here so the
+      // build ships exactly one CSP, not two overlapping ones.
       return html
         .replace(
           /\s*<meta\s+http-equiv="Content-Security-Policy"[\s\S]*?\/>\n?/,
@@ -79,7 +79,7 @@ function cspPlugin(env: Record<string, string>): Plugin {
 // in the main entry chunk alongside app code that changes constantly. Chunk
 // boundaries were chosen from the actual `stats.html` treemap (`npm run
 // build`), not guessed from package.json — each one is a real >10kB slice
-// of what was previously inside index-*.js.
+// of the entry chunk.
 function vendorChunk(id: string): string | undefined {
   const marker = "/node_modules/"
   const idx = id.lastIndexOf(marker)

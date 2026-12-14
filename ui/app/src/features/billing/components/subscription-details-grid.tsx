@@ -3,31 +3,14 @@ import { useTranslation } from "react-i18next"
 import { IconArrowBackUp } from "@tabler/icons-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { StatusBadge } from "@/components/shared/status-badge"
 import { useUndoScheduledDowngrade } from "@/features/billing/hooks"
-import { cn } from "@/lib/ui"
 import type { Subscription } from "@/types/billing"
 import {
   scheduledChangeDate,
   scheduledChangeLocked,
 } from "@/features/billing/scheduled-change"
-
-const STATUS_BADGE: Record<string, string> = {
-  active: "bg-emerald-500/10 text-emerald-600",
-  trialing: "bg-sky-500/10 text-sky-600",
-  cancelled: "bg-amber-500/10 text-amber-600",
-  past_due: "bg-red-500/10 text-red-600",
-  grace: "bg-amber-500/10 text-amber-600",
-  expired: "bg-destructive/10 text-destructive",
-}
-
-function formatDate(s?: string) {
-  if (!s) return "—"
-  return new Date(s).toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  })
-}
+import { formatDate } from "@/lib/format"
 
 interface Props {
   sub: Subscription
@@ -107,14 +90,7 @@ export function SubscriptionDetailsGrid({
             <p className="text-sm font-medium text-muted-foreground">
               {t("billing.subscription.status")}
             </p>
-            <span
-              className={cn(
-                "inline-block rounded px-3 py-1 text-sm font-medium capitalize",
-                STATUS_BADGE[sub.status] ?? ""
-              )}
-            >
-              {sub.status.replace("_", " ")}
-            </span>
+            <StatusBadge status={sub.status} />
           </div>
           <div>
             <p className="text-sm font-medium text-muted-foreground">

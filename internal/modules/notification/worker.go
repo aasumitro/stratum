@@ -26,9 +26,9 @@ type Worker struct {
 // Idempotent wraps a Handle* method so a redelivered event (RabbitMQ
 // guarantees at-least-once, not exactly-once) is skipped rather than
 // double-sending its emails/in-app messages. Every notification consumer
-// registration in internal/app/bootstrap/consumers.go must wrap its handler
-// with this. Fails open when the body's envelope ID can't be read, rather
-// than blocking delivery over a decode hiccup.
+// registration in the module's Consumers must wrap its handler with this.
+// Fails open when the body's envelope ID can't be read, rather than
+// blocking delivery over a decode hiccup.
 func (w *Worker) Idempotent(next func(ctx context.Context, body []byte) error) func(ctx context.Context, body []byte) error {
 	return func(ctx context.Context, body []byte) error {
 		id, err := events.EnvelopeID(body)

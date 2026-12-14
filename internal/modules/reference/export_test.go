@@ -10,25 +10,6 @@ import (
 	"github.com/aasumitro/stratum/internal/platform/httpserver/middleware"
 )
 
-// NewHandlerEngine returns a gin.Engine with reference handlers wired and
-// no real DB. Routes that reach the service will panic — only use for
-// request-level validation tests.
-func NewHandlerEngine() *gin.Engine {
-	gin.SetMode(gin.TestMode)
-	e := gin.New()
-	e.Use(func(c *gin.Context) {
-		c.Set("auth.claims", middleware.Claims{Subject: "sub_test"})
-		c.Next()
-	})
-	h := &handler{svc: nil}
-	e.GET("/references/countries", h.listCountries)
-	e.GET("/references/currencies", h.listCurrencies)
-	e.GET("/references/plans", h.listPlans)
-	e.GET("/references/features", h.listFeatures)
-	e.GET("/references/addons", h.listAddons)
-	return e
-}
-
 // NewModuleForTest creates a Module backed by a real pool.
 func NewModuleForTest(pool *pgxpool.Pool) *Module {
 	return New(pool)

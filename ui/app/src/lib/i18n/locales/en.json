@@ -1509,6 +1509,7 @@
       "noChargeToday": "No charge today.",
       "prorationExplainer": "Your remaining value converts to time: new period end {{newDate}} (was {{oldDate}}).",
       "nextInvoiceTotalNote": "Billed on your next invoice.",
+      "previewUnavailable": "Couldn't load the price preview.",
       "discountLabel": "Discount",
       "totalLabel": "Total",
       "voidsPendingInvoiceTitle": "You have an unpaid invoice.",
@@ -1680,6 +1681,13 @@
       "scheduledCancelTitle": "Cancellation scheduled",
       "scheduledCancelDescription": "Your subscription remains active until {{date}} and won't renew.",
       "scheduledCancelUndo": "Undo cancellation"
+    },
+    "resumePlan": {
+      "title": "Choose a plan to resume on",
+      "description": "Your {{plan}} plan is no longer offered. Pick a plan to resume on: Resume issues an invoice at its price, and your subscription comes back once it is paid.",
+      "noPlans": "No plan is offered on this billing cycle.",
+      "lowerNote": "This plan is lower than your current one. Continue to the downgrade, where you choose the members to keep; then resume on it.",
+      "confirm": "Resume on this plan"
     },
     "managedByNote": "Billing actions are managed by the organization owner.",
     "pendingChanges": {

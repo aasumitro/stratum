@@ -3,15 +3,7 @@ import { IconLoader2 } from "@tabler/icons-react"
 import { Button } from "@/components/ui/button"
 import { ActivateTrialDialog } from "./activate-trial-dialog"
 import type { Subscription } from "@/types/billing"
-
-function formatDate(s?: string) {
-  if (!s) return "—"
-  return new Date(s).toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  })
-}
+import { formatDate } from "@/lib/format"
 
 interface Props {
   sub: Subscription
@@ -36,7 +28,7 @@ export function SubscriptionStatusBanner({
   // Scheduled cancellation: status stays active/trialing/past_due/grace until the
   // cancellation takes effect at the end of the period (or trial), so this
   // is a sub-state status alone doesn't capture. Once it applies, status is
-  // "cancelled" and the dunning banner (billing-layout.tsx) takes over.
+  // "cancelled" and the dunning banner (BillingLayout) takes over.
   if (sub.scheduled_cancel_at && sub.status !== "cancelled") {
     // In grace the paid period has already ended: the cancellation applies
     // within moments, and there is nothing left to undo.
@@ -103,7 +95,7 @@ export function SubscriptionStatusBanner({
   }
 
   // past_due, grace, expired and cancelled render nothing here on purpose: the
-  // dunning banner at the top of the page (billing-layout.tsx) shows each of
-  // them once, with the action that resolves it — same state, one banner.
+  // dunning banner at the top of the page (BillingLayout) shows each of them
+  // once, with the action that resolves it — same state, one banner.
   return null
 }

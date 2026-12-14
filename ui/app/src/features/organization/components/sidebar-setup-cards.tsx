@@ -11,12 +11,7 @@ import {
 } from "@/features/billing/hooks"
 import { usePermissions } from "@/hooks/use-permissions"
 import { cn } from "@/lib/ui"
-
-function daysLeft(iso?: string): number | null {
-  if (!iso) return null
-  const ms = new Date(iso).getTime() - Date.now()
-  return ms > 0 ? Math.ceil(ms / (1000 * 60 * 60 * 24)) : 0
-}
+import { daysLeft } from "@/lib/format"
 
 /**
  * Trial badge + first-run checklist, relocated from the removed Overview

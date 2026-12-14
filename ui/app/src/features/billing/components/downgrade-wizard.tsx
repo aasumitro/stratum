@@ -18,8 +18,8 @@ import {
 } from "@/features/billing/hooks"
 import { useOrganizationMembers } from "@/features/organization/hooks/use-members"
 import { usePermissions } from "@/hooks/use-permissions"
-import { formatPrice } from "@/features/billing/utils"
-import { formatMoney } from "@/lib/format"
+import { formatPrice, isQueryUnavailable } from "@/features/billing/utils"
+import { formatDate, formatMoney } from "@/lib/format"
 import type {
   BillingCycle,
   InvoicePreview,
@@ -29,15 +29,6 @@ import type {
 import type { Member } from "@/types/organization"
 import { InvoicePreviewNote } from "./invoice-preview-note"
 import { downgradeAppliesNow } from "@/features/billing/scheduled-change"
-
-function formatDate(s?: string) {
-  if (!s) return "—"
-  return new Date(s).toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  })
-}
 
 interface Props {
   organizationId: string
@@ -126,12 +117,14 @@ export function DowngradeWizard({
   const members = membersData?.data ?? []
 
   // Preview data (refetched when entering review step)
-  const { data: previewData, isFetching: previewLoading } = useInvoicePreview(
+  const previewQuery = useInvoicePreview(
     organizationId,
     targetPlan,
     targetCycle,
     open && (step === "preview" || step === "review")
   )
+  const { data: previewData, isFetching: previewLoading } = previewQuery
+  const previewUnavailable = isQueryUnavailable(previewQuery)
   const preview = previewData?.data
   const overage = preview?.overage
 
@@ -357,6 +350,8 @@ export function DowngradeWizard({
               currentPeriodEnd={currentPeriodEnd}
               planName={targetPlanInfo?.name ?? targetPlan}
               hasPendingInvoice={hasPendingInvoice}
+              unavailable={previewUnavailable}
+              onRetry={() => void previewQuery.refetch()}
             />
           ) : (
             <p className="rounded-lg bg-muted p-3 text-sm text-muted-foreground">
@@ -427,7 +422,9 @@ export function DowngradeWizard({
             <Button
               variant={appliesNow ? "destructive" : "default"}
               onClick={handleConfirm}
-              disabled={downgrading || (appliesNow && previewLoading)}
+              disabled={
+                downgrading || (appliesNow && (previewLoading || !preview))
+              }
             >
               {downgrading && (
                 <IconLoader2
@@ -574,6 +571,8 @@ export function DowngradeWizard({
             currentPeriodEnd={currentPeriodEnd}
             planName={targetPlanInfo?.name ?? targetPlan}
             hasPendingInvoice={hasPendingInvoice}
+            unavailable={previewUnavailable}
+            onRetry={() => void previewQuery.refetch()}
           />
         ) : (
           <p className="rounded-lg bg-muted p-3 text-sm text-muted-foreground">
@@ -598,7 +597,10 @@ export function DowngradeWizard({
           <Button variant="outline" onClick={onBackToPlans}>
             {t("common.back")}
           </Button>
-          <Button onClick={handleContinueFromPreview} disabled={previewLoading}>
+          <Button
+            onClick={handleContinueFromPreview}
+            disabled={appliesNow && (previewLoading || !preview)}
+          >
             {t("common.continue")}
           </Button>
         </DialogFooter>

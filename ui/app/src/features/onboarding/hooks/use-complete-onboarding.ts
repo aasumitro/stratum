@@ -31,8 +31,9 @@ export function useCompleteOnboarding() {
       { onboarding_completed: true },
       {
         onSuccess: () => {
-          // Synchronously write into cache so _protected.tsx's guard sees
-          // it immediately (staleTime: 30s would otherwise serve stale).
+          // Synchronously write into cache so the _protected route's
+          // guard sees it immediately (staleTime: 30s would otherwise
+          // serve stale).
           queryClient.setQueryData<HTTPResponse<UserProfile>>(
             queryKeys.account.me(),
             (old) => {

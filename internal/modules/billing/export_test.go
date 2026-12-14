@@ -266,3 +266,6 @@ func ReissuePendingRenewalForTest(ctx context.Context, m *Module, pool *pgxpool.
 		return m.svc.reissuePendingRenewal(ctx, sub)
 	})
 }
+
+// MFAWhenChoosingPlan exposes the Resume route's MFA gate.
+func MFAWhenChoosingPlan(mfa gin.HandlerFunc) gin.HandlerFunc { return mfaWhenChoosingPlan(mfa) }

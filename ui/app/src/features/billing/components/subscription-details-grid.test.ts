@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 //
-// Render-level tests for SubscriptionDetailsGrid's scheduled-downgrade
-// badge: shown (with a working Undo) once scheduled_plan is set, and gated
-// behind isOwner the same way every other Undo action in this feature is.
+// Render-level tests for SubscriptionDetailsGrid: the status renders through
+// StatusBadge's translated label, and the scheduled-downgrade badge is shown
+// (with a working Undo) once scheduled_plan is set, and gated behind isOwner
+// the same way every other Undo action in this feature is.
 // Uses createElement instead of JSX so this stays a .ts file, matching this
 // repo's other test files. Mocks the axios client (the HTTP boundary
 // useUndoScheduledDowngrade ultimately calls through), not the hook itself.
@@ -83,6 +84,11 @@ function renderGrid(sub: Subscription, isOwner = true) {
 }
 
 describe("SubscriptionDetailsGrid", () => {
+  it("shows the translated status label", () => {
+    renderGrid(subscription({ status: "grace" }))
+    screen.getByText("grace period")
+  })
+
   it("shows no scheduled badge when nothing is scheduled", () => {
     renderGrid(subscription())
     expect(screen.queryByText(/at renewal/)).toBeNull()

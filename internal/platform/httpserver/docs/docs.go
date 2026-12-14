@@ -3583,7 +3583,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Same catalog as GET /references/plans, but prices are scoped to the\nsubscription's own already-fixed currency instead of the caller's GeoIP-resolved\none — correct for an existing subscription, which never changes currency.",
+                "description": "Same catalog as GET /references/plans, but prices are scoped to the\nsubscription's own already-fixed currency instead of the caller's GeoIP-resolved\none — correct for an existing subscription, which never changes currency.\nWhen the organization is on a plan retired from sale, that plan is listed too,\nwith active false, so its screens can price it; it is never offered for a change.",
                 "produces": [
                     "application/json"
                 ],
@@ -3702,7 +3702,10 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Owner only. Issues an invoice for the next period and returns the subscription\nunchanged; it reactivates once that invoice is paid. A repeat request while the\ninvoice is still unpaid reuses it instead of issuing another. A coupon covering the\nwhole charge reactivates at once, with no invoice.",
+                "description": "Owner only. Issues an invoice for the next period and returns the subscription\nunchanged; it reactivates once that invoice is paid. A repeat request while the\ninvoice is still unpaid reuses it instead of issuing another. A coupon covering the\nwhole charge reactivates at once, with no invoice.\nA subscription on a plan retired from sale does not resume on it: the optional body\nnames a plan on sale and a cycle to resume on instead, replacing the plan, any\nscheduled plan change and an unpaid Resume invoice. A body is accepted only off a\nretired plan, never names a lower plan (that goes through /downgrade), and needs a\nverified second factor from an owner with MFA enabled. A Resume invoice issued\nbefore the plan was retired is still honored.",
+                "consumes": [
+                    "application/json"
+                ],
                 "produces": [
                     "application/json"
                 ],
@@ -3717,6 +3720,14 @@ const docTemplate = `{
                         "name": "organizationID",
                         "in": "path",
                         "required": true
+                    },
+                    {
+                        "description": "Plan and cycle to resume on (both or neither)",
+                        "name": "body",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/resumeSubscriptionRequest"
+                        }
                     }
                 ],
                 "responses": {
@@ -3745,13 +3756,13 @@ const docTemplate = `{
                         }
                     },
                     "403": {
-                        "description": "owner role required",
+                        "description": "owner role required, or a plan named without a verified second factor (MFA_REQUIRED)",
                         "schema": {
                             "$ref": "#/definitions/Payload"
                         }
                     },
                     "422": {
-                        "description": "not cancelled or expired (SUBSCRIPTION_NOT_RESUMABLE), the plan has no price (PLAN_NOT_SELF_SERVICE), the plan is retired (UNKNOWN_PLAN), or the payment of the renewal its end closed is still processing (PAYMENT_PROCESSING)",
+                        "description": "not cancelled or expired (SUBSCRIPTION_NOT_RESUMABLE), the plan has no price in this currency and cycle (PLAN_NOT_SELF_SERVICE), the plan is retired or unknown (UNKNOWN_PLAN), a plan named while the subscription's own is on sale (PLAN_CHANGE_NOT_ALLOWED), a lower plan named (PLAN_CHANGE_IS_DOWNGRADE), a payment is still processing (PAYMENT_PROCESSING), or an invalid body",
                         "schema": {
                             "$ref": "#/definitions/Payload"
                         }
@@ -7972,6 +7983,21 @@ const docTemplate = `{
             ],
             "properties": {
                 "token": {
+                    "type": "string"
+                }
+            }
+        },
+        "resumeSubscriptionRequest": {
+            "type": "object",
+            "properties": {
+                "cycle": {
+                    "type": "string",
+                    "enum": [
+                        "monthly",
+                        "yearly"
+                    ]
+                },
+                "plan": {
                     "type": "string"
                 }
             }

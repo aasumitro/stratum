@@ -3,10 +3,6 @@ import { api } from "./axios"
 import { catchHTTPError } from "./error"
 import type { HTTPResponse } from "./response"
 
-export type QueryFilter = Record<string, never | undefined>
-
-export type QueryOption = { enabled?: boolean; id?: string }
-
 type UseHTTPQueryParams<T> = {
   url: string
   queryKey: readonly unknown[]

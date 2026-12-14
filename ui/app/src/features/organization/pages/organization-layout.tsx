@@ -71,7 +71,7 @@ export function OrganizationLayout() {
 
   useEffect(() => {
     // Signing out clears the session cookie and then queryClient.clear()s
-    // (see auth-provider.tsx), which forces this still-mounted query to
+    // (see AuthProvider), which forces this still-mounted query to
     // refetch immediately — with no token, a beat before the /login
     // navigation actually unmounts this page. That 401 is an artifact of
     // logging out on purpose, not a real "access denied", so it's only
@@ -145,12 +145,12 @@ export function OrganizationLayout() {
   }, [hasBlockingInvoice, currentSegment, navigate, organizationId])
 
   // One billing banner at a time. On the billing page itself,
-  // billing-layout.tsx renders the subscription's state banner with the
-  // action that resolves it, so a billing-caused suspension or pending-invoice
-  // banner here would only repeat that state and link to the page it's on —
-  // they step aside there. A non-billing suspension still shows: billing has
-  // nothing to say about it. Elsewhere a suspended owner's banner already
-  // covers the unpaid invoice, so the pending-invoice banner waits its turn.
+  // BillingLayout renders the subscription's state banner with the action that
+  // resolves it, so a billing-caused suspension or pending-invoice banner here
+  // would only repeat that state and link to the page it's on — they step
+  // aside there. A non-billing suspension still shows: billing has nothing to
+  // say about it. Elsewhere a suspended owner's banner already covers the
+  // unpaid invoice, so the pending-invoice banner waits its turn.
   const onBillingPage = currentSegment === "billing"
   const showSuspendedBanner =
     isSuspended && !(onBillingPage && isBillingCausedSuspension)
@@ -258,9 +258,9 @@ export function OrganizationLayout() {
   }
 
   // Top-level segments below a role's threshold (PERMISSION_MATRIX) hide
-  // from the sidebar (sidebar-organization-nav.tsx's ORG_NAV `.filter`),
-  // but the route itself is still reachable by typing the URL directly —
-  // send those visitors to Settings instead, same as a role-gated Settings
+  // from the sidebar (SidebarOrganizationNav's ORG_NAV `.filter`), but the
+  // route itself is still reachable by typing the URL directly — send
+  // those visitors to Settings instead, same as a role-gated Settings
   // section simply not being in the DOM. Segment→allowed mirrors ORG_NAV's
   // own `allowed` fields, so a future nav item only needs an entry here.
   // It waits for the caller's grants, which may open the segment.

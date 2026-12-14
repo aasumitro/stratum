@@ -10,7 +10,7 @@ import (
 // Setup dials RabbitMQ and constructs the process-wide Publisher. Modules
 // receive *Publisher (via the EventPublisher interface) and *Connection
 // (only consumers need this, to build their own Consumer instances)
-// through their constructors — see each module's module.go.
+// through their constructors — see each module's New.
 //
 // Mirrors otel.Setup's shape (returns the thing plus a shutdown func) for
 // consistency across platform/ packages, even though messaging has no

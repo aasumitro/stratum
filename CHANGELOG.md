@@ -6,6 +6,58 @@ versioning follows [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-14
+
+### Changed
+
+- API: an ended (expired or cancelled) subscription on a plan retired from sale no longer resumes on that plan.
+  `POST /organizations/{id}/billing/resume` takes an optional body, `{"plan": "...", "cycle": "monthly|yearly"}`, naming
+  a plan on sale to resume on: the subscription moves to it (recorded as a plan upgrade), a scheduled plan change and
+  an unpaid Resume invoice are replaced, and the invoice is priced from the new plan. A body is accepted only off a
+  retired plan (422 `PLAN_CHANGE_NOT_ALLOWED` otherwise), never names a lower plan (422 `PLAN_CHANGE_IS_DOWNGRADE`:
+  `/downgrade` resolves the members over its limit), and needs a verified second factor from an owner with MFA
+  enabled, like any plan change. Without a body, Resume on a retired plan answers 422 `UNKNOWN_PLAN`; on a plan on
+  sale it is unchanged. A Resume invoice issued before the plan was retired is still honored. A late payment of an
+  invoice priced for the retired plan no longer reactivates the subscription once it moved.
+- Web: Resume on a subscription whose plan is retired opens a dialog listing the plans on sale in the subscription's
+  currency, with a monthly or yearly choice. A plan at least as high resumes on it; a lower plan continues to the
+  downgrade wizard, after which Resume works as usual.
+- Web: the subscription status in the billing overview uses the shared status badge: the same size and colors as the
+  other status badges, dark-mode colors, and a translated label ("grace period").
+- Studio: Operator Log shows "12s ago" instead of "just now" under a minute, and Monitoring "3d ago" instead of
+  "72h ago" past a day. The Organizations page colors the billing column by status, and Support shows a muted dash
+  for no subscription.
+
+### Fixed
+
+- Web: a billing query that fails with a server error or an outage no longer reads as "nothing here". The
+  Subscription, Usage, Invoices and Add-ons cards, the plan features and plan history summaries, and the plan history
+  sheet show the error with a Try again button. "No active subscription", "No invoices yet", "No usage data
+  available" and "No add-ons available" now appear only when the API says there is nothing (a 404 before the
+  subscription is provisioned), never during an outage. Data already loaded stays on screen when a refetch fails.
+- Web: a price preview that fails to load says so and offers Try again, where it showed a loading placeholder forever.
+  Upgrade, downgrade (when it applies now) and Activate now cannot be confirmed until the price is on screen, also
+  when the browser is offline. The Extend dialog shows the error in place of a total of 0, and cannot be continued
+  or confirmed until its prices have loaded.
+- Web: billing data retries a connection error or a 502/503/504 up to three times before showing the error, like the
+  rest of the app. A 500 or a 4xx still shows at once.
+- API: `GET /organizations/{id}/billing/addons` answers 200 with an empty list for an organization whose subscription
+  is not provisioned yet, like the plan history. It answered 500 `ADDONS_FETCH_FAILED`.
+- Web: the Change plan dialog shows the error and Try again when the plan list fails to load, where it showed an empty
+  list. Billing cards opened while offline wait for the connection instead of saying there is no subscription, no
+  invoices or no add-ons.
+- API: a subscription on a plan retired from sale keeps working, as documented: its renewal is issued at that plan's
+  price, its limits, features and API rate limit apply (member invites, webhooks, the Features card), and it can be
+  extended, change add-ons, activate its trial or move to a plan on sale. Each of these failed with the plan not found
+  (or fell back to the default rate limit). The plan catalog lists the organization's own retired plan, marked
+  inactive, so Extend prices it instead of showing 0. A retired plan still cannot be chosen.
+- Web: moving off a retired plan to a lower plan in the Change plan dialog goes through the downgrade, also in grace.
+  It opened the upgrade, which the API refused.
+- Studio: Change plan can move an organization off a retired plan. It refused, since billing could not price a change
+  from it.
+- Web: the audit log CSV export for "Last 7/30/90 days" starts at local midnight, the same instant as the table. It
+  started at the current time of day and missed rows the table showed.
+
 ## [0.7.1] - 2026-12-12
 
 Security and dependency updates: two Go vulnerability fixes, OpenTelemetry 1.48, and the web, Studio frontend and CI

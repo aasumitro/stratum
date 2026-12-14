@@ -199,8 +199,8 @@ func TestScopedRoutesKeepBuiltInRoleAccess(t *testing.T) {
 }
 
 // TestScopedRoutesFollowCustomRoleGrants pins what a grant adds to a member: an organization-wide
-// grant opens its routes, an endpoint grant opens that endpoint's routes alone, and neither opens
-// POST /webhooks. GET /webhooks passes the RBAC layer for any webhook grant, as its handler filters.
+// grant opens its routes, an endpoint grant opens that endpoint's routes alone, and
+// neither opens POST /webhooks. GET /webhooks passes the RBAC layer for any webhook grant, as its handler filters.
 func TestScopedRoutesFollowCustomRoleGrants(t *testing.T) {
 	const p = "/organizations/:organizationID"
 	endpointRoutes := []string{

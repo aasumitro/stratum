@@ -135,7 +135,7 @@ func (m *Module) IsMFAEnabled(ctx context.Context, authSub string) (bool, error)
 }
 
 // SetOrganizationWriter wires the organization writer after construction to
-// remove a deleted user's memberships. Called from main.go after the
+// remove a deleted user's memberships. Called from bootstrap after the
 // organization module is created.
 func (m *Module) SetOrganizationWriter(w contracts.OrganizationWriter) {
 	m.svc.orgWriter = w
@@ -153,29 +153,29 @@ func (m *Module) SetLegalDocuments(docs []LegalDocument) {
 }
 
 // SetNotificationWriter wires the notification writer after construction to
-// delete a deleted user's messages. Called from main.go after the
+// delete a deleted user's messages. Called from bootstrap after the
 // notification module is created.
 func (m *Module) SetNotificationWriter(w contracts.NotificationWriter) {
 	m.svc.notifWriter = w
 }
 
 // SetBillingWriter wires the billing writer after construction to anonymize
-// a deleted user's subscription history. Called from main.go after the
-// billing module is created.
+// a deleted user's subscription history. Called from bootstrap after
+// the billing module is created.
 func (m *Module) SetBillingWriter(w contracts.BillingWriter) {
 	m.svc.billingWriter = w
 }
 
 // SetOrganizationReader wires the organization reader after construction to
 // list a user's memberships for the GDPR data-export flow. Called from
-// main.go after the organization module is created.
+// bootstrap after the organization module is created.
 func (m *Module) SetOrganizationReader(r contracts.OrganizationReader) {
 	m.svc.orgReader = r
 }
 
 // SetNotificationReader wires the notification reader after construction to
 // list a user's notification history for the GDPR data-export flow. Called
-// from main.go after the notification module is created.
+// from bootstrap after the notification module is created.
 func (m *Module) SetNotificationReader(r contracts.NotificationReader) {
 	m.svc.notifReader = r
 }
@@ -211,7 +211,7 @@ func (m *Module) MustBeWired() {
 // MustHaveSessionRevocationWired panics if revokedNS was never wired. Call
 // only from cmd/api's bootstrap, never cmd/worker's: cmd/worker
 // intentionally passes a nil revokedNS to New (no HTTP auth path exists
-// there to revoke sessions against), so calling this from worker_modules.go
+// there to revoke sessions against), so calling this from NewWorkerModules
 // would panic on a correct, intentional configuration.
 func (m *Module) MustHaveSessionRevocationWired() {
 	if m.svc.revokedNS == nil {
@@ -225,25 +225,6 @@ func (m *Module) RecordLoginEvent(ctx context.Context, authSub, ip, ua string) {
 }
 
 // Register mounts account routes onto r.
-//
-//	GET    /me
-//	POST   /me
-//	PATCH  /me
-//	PATCH  /me/preferences
-//	DELETE /me
-//	POST   /me/export
-//	GET    /me/tasks
-//	GET    /me/tasks/:taskID
-//	GET    /me/sessions
-//	POST   /me/sessions/revoke-all
-//	POST   /me/avatar
-//	DELETE /me/avatar
-//	POST   /me/mfa/sync
-//	POST   /me/password/changed
-//	GET    /me/audit-log
-//	GET    /me/audit-log/export
-//	GET    /me/consents
-//	POST   /me/consents
 //
 // mfaGate is applied to account deletion — an aal2-only gate for users who
 // have MFA enabled, see contracts.UserReader.IsMFAEnabled.
@@ -275,8 +256,6 @@ func (m *Module) Register(r *gin.RouterGroup, deps httpserver.RouteDeps) {
 }
 
 // RegisterWebhooks mounts public webhook endpoints — no auth middleware.
-//
-//	POST /webhooks/supabase/user-updated
 //
 // Supabase's own Auth flow verifies and commits an email change (with
 // "Secure email change" requiring both old and new addresses to confirm);

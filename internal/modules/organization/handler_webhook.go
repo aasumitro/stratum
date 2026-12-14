@@ -148,8 +148,8 @@ func (h *handler) listWebhooks(c *gin.Context) {
 		}
 		// Zero value for an endpoint with no delivery rows yet — the batch
 		// query's GROUP BY only emits a row per endpoint that has at least
-		// one delivery, same as toSafeEndpoint's 100%-with-zero-total
-		// default for a brand-new endpoint under the old per-endpoint query.
+		// one delivery, so a brand-new endpoint gets toSafeEndpoint's
+		// 100%-with-zero-total default.
 		health := healthByEndpoint[r.ID]
 		out[i] = toSafeEndpoint(r, &health)
 	}

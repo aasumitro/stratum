@@ -13,7 +13,7 @@ import (
 
 // Exchange names — the single source of truth for every RabbitMQ exchange
 // a module publishes to. Both the publishing module (via events.Enqueue/
-// EnqueueDelayed) and the consumer wiring (internal/app/worker.go) must
+// EnqueueDelayed) and the consumer wiring (bootstrap.NewConsumers) must
 // reference these, never redeclare the string locally.
 const (
 	ExchangeOrganization = "organization.events"

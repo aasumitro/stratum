@@ -21,22 +21,22 @@ interface Props {
   onOpenChange: (open: boolean) => void
   cycle: BillingCycle
   /** addon_id -> quantity, owned by the create form's `addons` field
-   * (use-organization-create-form.ts) */
+   * (useOrganizationCreateForm) */
   selected: Record<string, number>
   onChange: (next: Record<string, number>) => void
   /** When set, this dialog is showing an already-created organization's
-   * catalog (billing/components/addons-section.tsx) — prices are scoped to
-   * that subscription's own fixed currency. Omitted for the org-creation
-   * cart below, where no subscription/currency exists yet. */
+   * catalog (AddonsSection) — prices are scoped to that subscription's own
+   * fixed currency. Omitted for the org-creation cart below, where no
+   * subscription/currency exists yet. */
   organizationId?: string
 }
 
-// Used by organization-cart-fields.tsx wherever an organization is being
-// created (onboarding's Review step, the "create another organization"
-// sheet) — unlike billing/components/addons-section.tsx (settings page,
-// attaches immediately via useAttachAddon), no organization exists yet. This
-// only writes into the create form's `addons` field; the selection is sent
-// in the same POST /organizations request, not a separate post-creation call.
+// Used by OrganizationCartFields wherever an organization is being created
+// (onboarding's Review step, the "create another organization" sheet) —
+// unlike AddonsSection (settings page, attaches immediately via
+// useAttachAddon), no organization exists yet. This only writes into the
+// create form's `addons` field; the selection is sent in the same POST
+// /organizations request, not a separate post-creation call.
 //
 // Every catalog addon shows a live −/qty/+ stepper (no separate "select"
 // step) so the running total is always visible; "Add Selected" commits

@@ -179,3 +179,31 @@ func TestSupport_WaitsForAnyPaymentOfTheSubscription(t *testing.T) {
 		t.Errorf("change plan while the closed renewal's payment is on its way: want a processing refusal, got %v", err)
 	}
 }
+
+// An organization on a plan retired from sale can be moved off it: billing
+// prices the plan a subscription is on whatever its status.
+func TestSupportChangePlan_MovesOffARetiredPlan(t *testing.T) {
+	pool := gracePool(t)
+	ctx := t.Context()
+	const org = "0e1e0000-0000-0000-0000-0000000096e9"
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO billing.plans (id, name, description, prices, sort_order, active)
+		VALUES ('retired_s59', 'retired_s59', '', '{"USD":{"monthly":700,"yearly":7000}}', 99, false)`); err != nil {
+		t.Fatalf("seed retired plan: %v", err)
+	}
+	t.Cleanup(func() { pool.Exec(context.Background(), `DELETE FROM billing.plans WHERE id = 'retired_s59'`) })
+	sub := seedGraceSubscription(t, pool, org, "USD")
+	if _, err := pool.Exec(ctx, `UPDATE billing.subscriptions SET status = 'active', grace_until = NULL, plan = 'retired_s59' WHERE id = $1`, sub); err != nil {
+		t.Fatalf("move to retired plan: %v", err)
+	}
+	t.Cleanup(func() {
+		pool.Exec(context.Background(), `DELETE FROM messaging.outbox WHERE payload->>'org_id' = $1`, org)
+	})
+
+	if err := query.SupportChangePlan(ctx, pool, org, "growth", "monthly"); err != nil {
+		t.Errorf("change off a retired plan: want it queued, got %v", err)
+	}
+	if err := query.SupportChangePlan(ctx, pool, org, "retired_s59", "yearly"); err == nil || !strings.Contains(err.Error(), "not active") {
+		t.Errorf("change onto a retired plan: want a not-active refusal, got %v", err)
+	}
+}

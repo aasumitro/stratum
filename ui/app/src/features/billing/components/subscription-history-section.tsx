@@ -2,11 +2,16 @@ import { useState } from "react"
 import { useTranslation } from "react-i18next"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
+import { ErrorState } from "@/components/shared/error-state"
 import {
   useBillingHistory,
   useOrgAddonsCatalog,
 } from "@/features/billing/hooks"
-import { parseAddonChangeMetadata } from "@/features/billing/utils"
+import {
+  isQueryUnavailable,
+  parseAddonChangeMetadata,
+} from "@/features/billing/utils"
+import { parseApiError } from "@/lib/api/error"
 import { capitalize, timeAgo } from "@/lib/format"
 import { SubscriptionHistorySheet } from "./subscription-history-sheet"
 
@@ -18,8 +23,11 @@ interface Props {
 export function SubscriptionHistorySection({ organizationId, isOwner }: Props) {
   const { t } = useTranslation()
   const [showSheet, setShowSheet] = useState(false)
-  const { data, isLoading } = useBillingHistory(organizationId, isOwner)
-  const { data: addonsData } = useOrgAddonsCatalog(organizationId, isOwner)
+  const historyQuery = useBillingHistory(organizationId, isOwner)
+  const addonsQuery = useOrgAddonsCatalog(organizationId, isOwner)
+  const { data, isPending: isLoading } = historyQuery
+  const { data: addonsData } = addonsQuery
+  const unavailable = [historyQuery, addonsQuery].filter(isQueryUnavailable)
 
   if (!isOwner) return null
 
@@ -28,6 +36,24 @@ export function SubscriptionHistorySection({ organizationId, isOwner }: Props) {
       <div className="flex-1 space-y-2">
         <Skeleton className="h-4 w-24" />
         <Skeleton className="h-4 w-full" />
+      </div>
+    )
+  }
+
+  if (unavailable.length) {
+    return (
+      <div className="flex-1 space-y-2">
+        <p className="text-sm font-medium text-muted-foreground">
+          {t("billing.history.title")}
+        </p>
+        <ErrorState
+          message={parseApiError(
+            unavailable[0].error,
+            t("errors.stateDefaultMessage")
+          )}
+          onRetry={() => unavailable.forEach((q) => void q.refetch())}
+          retrying={unavailable.some((q) => q.isFetching)}
+        />
       </div>
     )
   }

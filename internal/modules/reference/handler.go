@@ -13,7 +13,7 @@ import (
 // swag can only resolve a cross-package type referenced in a @Success/@Failure
 // annotation if the package is imported in the same file as the annotation —
 // contracts is otherwise unused here (listPlans/listFeatures/listAddons infer
-// their types from service.go).
+// their types from the service).
 var (
 	_ contracts.PlanInfo
 	_ contracts.FeatureInfo
