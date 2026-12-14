@@ -273,7 +273,7 @@ func (m *Module) Register(r *gin.RouterGroup, deps httpserver.RouteDeps) {
 	billingPay := r.Group("/organizations/:organizationID/billing")
 	billingPay.Use(deps.Auth, deps.Org, deps.RateLimit)
 	{
-		billingPay.POST("/resume", manageBilling, h.resumeSubscription)
+		billingPay.POST("/resume", manageBilling, mfaWhenChoosingPlan(deps.MFA), h.resumeSubscription)
 		billingPay.POST("/extend", manageBilling, deps.MFA, h.extendSubscription)
 		billingPay.POST("/activate", manageBilling, deps.MFA, h.activateTrialNow)
 		billingPay.POST("/invoices/:invoiceID/pay", manageBilling, deps.Idempotency, h.createPaymentLink)

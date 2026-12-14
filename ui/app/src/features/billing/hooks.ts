@@ -25,6 +25,7 @@ import type {
   InvoicePreview,
   DowngradeResult,
   CancelReason,
+  BillingCycle,
 } from "@/types/billing"
 import type { Plan, Feature, Addon } from "@/types/reference"
 
@@ -231,10 +232,14 @@ export function useCancelSubscription(organizationId: string) {
   })
 }
 
+// Resume takes a plan and cycle only to move off a plan retired from sale.
 export function useResumeSubscription(organizationId: string) {
   const queryClient = useQueryClient()
   const { t } = useTranslation()
-  return useHTTPActionPost<Subscription>({
+  return useHTTPActionPost<
+    Subscription,
+    { plan: string; cycle: BillingCycle } | void
+  >({
     url: API.billing(organizationId, "resume"),
     timeout: PROVIDER_REQUEST_TIMEOUT_MS,
     options: {
@@ -255,6 +260,10 @@ export function useResumeSubscription(organizationId: string) {
         // paid; refetch invoices so the banner switches to paying it.
         void queryClient.invalidateQueries({
           queryKey: queryKeys.billing.invoices(organizationId),
+        })
+        // A Resume that moves off a retired plan records the plan change.
+        void queryClient.invalidateQueries({
+          queryKey: queryKeys.billing.history(organizationId),
         })
       },
       onError: (error) =>

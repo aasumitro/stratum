@@ -90,6 +90,7 @@ const (
 	// shared by the immediate-trial path, the schedule-at-renewal path, and
 	// the renewal worker's own apply step.
 	actionDowngrade = "downgrade"
+	actionUpgrade   = "upgrade"
 	// actionGrace is subscription_history.action for entering grace.
 	actionGrace = "grace"
 

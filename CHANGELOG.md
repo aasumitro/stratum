@@ -6,6 +6,21 @@ versioning follows [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- API: an ended (expired or cancelled) subscription on a plan retired from sale no longer resumes on that plan.
+  `POST /organizations/{id}/billing/resume` takes an optional body, `{"plan": "...", "cycle": "monthly|yearly"}`, naming
+  a plan on sale to resume on: the subscription moves to it (recorded as a plan upgrade), a scheduled plan change and
+  an unpaid Resume invoice are replaced, and the invoice is priced from the new plan. A body is accepted only off a
+  retired plan (422 `PLAN_CHANGE_NOT_ALLOWED` otherwise), never names a lower plan (422 `PLAN_CHANGE_IS_DOWNGRADE`:
+  `/downgrade` resolves the members over its limit), and needs a verified second factor from an owner with MFA
+  enabled, like any plan change. Without a body, Resume on a retired plan answers 422 `UNKNOWN_PLAN`; on a plan on
+  sale it is unchanged. A Resume invoice issued before the plan was retired is still honored. A late payment of an
+  invoice priced for the retired plan no longer reactivates the subscription once it moved.
+- Web: Resume on a subscription whose plan is retired opens a dialog listing the plans on sale in the subscription's
+  currency, with a monthly or yearly choice. A plan at least as high resumes on it; a lower plan continues to the
+  downgrade wizard, after which Resume works as usual.
+
 ### Fixed
 
 - Web: a billing query that fails with a server error or an outage no longer reads as "nothing here". The

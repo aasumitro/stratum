@@ -1,3 +1,4 @@
+import { useState } from "react"
 import { Outlet, useParams } from "@tanstack/react-router"
 import { useTranslation } from "react-i18next"
 import { IconLoader2 } from "@tabler/icons-react"
@@ -8,11 +9,13 @@ import { usePermissions } from "@/hooks/use-permissions"
 import {
   useBillingSubscription,
   useInvoices,
+  useOrgPlansCatalog,
   usePaymentLinks,
   useResumeSubscription,
 } from "@/features/billing/hooks"
 import { processingInvoiceIds } from "@/features/billing/utils"
 import { PendingChangesBar } from "@/features/billing/components/pending-changes-bar"
+import { ResumePlanDialog } from "@/features/billing/components/resume-plan-dialog"
 import { computeDunningBanners } from "@/features/billing/dunning-banners"
 
 // Billing is a single page (Plan, Usage, Invoices, add-ons) — viewable with
@@ -40,6 +43,15 @@ export function BillingLayout() {
   const sub = subData?.data
   const { mutate: resume, isPending: resuming } =
     useResumeSubscription(organizationId)
+  // Resume prices the scheduled plan, else the current one. When that plan is
+  // retired from sale (listed inactive, or not listed at all), the owner picks
+  // a plan on sale to resume on instead.
+  const ended = sub?.status === "expired" || sub?.status === "cancelled"
+  const plansQuery = useOrgPlansCatalog(organizationId, isOwner && ended)
+  const resumePlanId = sub?.scheduled_plan ?? sub?.plan
+  const resumePlan = plansQuery.data?.data?.find((p) => p.id === resumePlanId)
+  const resumePlanRetired = plansQuery.isSuccess && !resumePlan?.active
+  const [pickPlan, setPickPlan] = useState(false)
 
   if (!canViewBilling) {
     return role === undefined || accessPending ? (
@@ -71,8 +83,8 @@ export function BillingLayout() {
         <Button
           size="sm"
           variant="outline"
-          disabled={resuming}
-          onClick={() => resume()}
+          disabled={resuming || plansQuery.isPending}
+          onClick={() => (resumePlanRetired ? setPickPlan(true) : resume())}
         >
           {resuming && (
             <IconLoader2 data-icon="inline-start" className="animate-spin" />
@@ -90,6 +102,16 @@ export function BillingLayout() {
           button it explains the absence of would be — see
           SubscriptionCard's header — not repeated page-wide here. */}
       <Banner banners={dunningBanners} />
+      {/* Kept mounted while open: a downgrade inside it puts the subscription
+          on a plan on sale, and its wizard still has a step to show. */}
+      {sub && (resumePlanRetired || pickPlan) && (
+        <ResumePlanDialog
+          organizationId={organizationId}
+          subscription={sub}
+          open={pickPlan}
+          onOpenChange={setPickPlan}
+        />
+      )}
       {/* expired/cancelled/past_due/grace already have a dunning banner
           above with the action that resolves them; a second bar would repeat
           the same state. */}

@@ -1,7 +1,10 @@
 package billing
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"time"
 
@@ -365,27 +368,72 @@ func (h *handler) activateTrialNow(c *gin.Context) {
 	response.Success(inv).JSON(c, http.StatusOK)
 }
 
+// resumeSubscriptionRequest names the plan an ended subscription resumes on. It
+// is optional: without it the subscription resumes on its own plan, which must
+// still be on sale.
+type resumeSubscriptionRequest struct {
+	Plan  string `json:"plan" binding:"required_with=Cycle"`
+	Cycle string `json:"cycle" binding:"required_with=Plan,omitempty,oneof=monthly yearly"`
+}
+
+// mfaWhenChoosingPlan runs mfa only for a Resume that names a plan: that one
+// changes the plan, as PATCH /plan does, while a plain Resume pays for the plan
+// the subscription already has. The body is read here and put back for the handler.
+func mfaWhenChoosingPlan(mfa gin.HandlerFunc) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		body, err := io.ReadAll(io.LimitReader(c.Request.Body, 64<<10))
+		if err != nil {
+			response.Error("INVALID_REQUEST", "could not read the request body").JSON(c, http.StatusBadRequest)
+			c.Abort()
+			return
+		}
+		c.Request.Body = io.NopCloser(bytes.NewReader(body))
+		var req resumeSubscriptionRequest
+		if json.Unmarshal(body, &req) == nil && req.Plan != "" {
+			mfa(c)
+		}
+	}
+}
+
 // resumeSubscription godoc
 // @Summary      Resume a cancelled or expired subscription
 // @Description  Owner only. Issues an invoice for the next period and returns the subscription
 // @Description  unchanged; it reactivates once that invoice is paid. A repeat request while the
 // @Description  invoice is still unpaid reuses it instead of issuing another. A coupon covering the
 // @Description  whole charge reactivates at once, with no invoice.
+// @Description  A subscription on a plan retired from sale does not resume on it: the optional body
+// @Description  names a plan on sale and a cycle to resume on instead, replacing the plan, any
+// @Description  scheduled plan change and an unpaid Resume invoice. A body is accepted only off a
+// @Description  retired plan, never names a lower plan (that goes through /downgrade), and needs a
+// @Description  verified second factor from an owner with MFA enabled. A Resume invoice issued
+// @Description  before the plan was retired is still honored.
 // @Tags         billing
+// @Accept       json
 // @Produce      json
 // @Security     BearerAuth
-// @Param        organizationID  path      string  true  "Organization ID"
+// @Param        organizationID  path      string                     true   "Organization ID"
+// @Param        body            body      resumeSubscriptionRequest  false  "Plan and cycle to resume on (both or neither)"
 // @Success      200             {object}  response.Payload{data=subscriptionRecord}
-// @Failure      422             {object}  response.Payload  "not cancelled or expired (SUBSCRIPTION_NOT_RESUMABLE), the plan has no price (PLAN_NOT_SELF_SERVICE), the plan is retired (UNKNOWN_PLAN), or the payment of the renewal its end closed is still processing (PAYMENT_PROCESSING)"
-// @Failure      403             {object}  response.Payload  "owner role required"
+// @Failure      422             {object}  response.Payload  "not cancelled or expired (SUBSCRIPTION_NOT_RESUMABLE), the plan has no price in this currency and cycle (PLAN_NOT_SELF_SERVICE), the plan is retired or unknown (UNKNOWN_PLAN), a plan named while the subscription's own is on sale (PLAN_CHANGE_NOT_ALLOWED), a lower plan named (PLAN_CHANGE_IS_DOWNGRADE), a payment is still processing (PAYMENT_PROCESSING), or an invalid body"
+// @Failure      403             {object}  response.Payload  "owner role required, or a plan named without a verified second factor (MFA_REQUIRED)"
 // @Failure      401             {object}  response.Payload  "missing/invalid auth token"
 // @Router       /organizations/{organizationID}/billing/resume [post]
 func (h *handler) resumeSubscription(c *gin.Context) {
 	ws, _ := middleware.OrganizationFromContext(c)
 
+	// No body at all is a plain Resume, also when its length is not declared.
+	var req resumeSubscriptionRequest
+	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
+		request.ValidationError(err).JSON(c, http.StatusUnprocessableEntity)
+		return
+	}
+	var target *planChoice
+	if req.Plan != "" {
+		target = &planChoice{Plan: req.Plan, Cycle: req.Cycle}
+	}
 	sub, err := h.svc.resumeSubscription(
 		c.Request.Context(), subjectTypeOrganization,
-		ws.ID, reqctx.Subject(c))
+		ws.ID, reqctx.Subject(c), target)
 	if err != nil {
 		response.FromError(c, err)
 		return

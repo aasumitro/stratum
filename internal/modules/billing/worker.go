@@ -300,7 +300,7 @@ func (w *Worker) HandleCoveredResume(ctx context.Context, body []byte) error {
 			"subscription_id", check.SubscriptionID)
 		return nil
 	}
-	_, err = w.svc.resumeSubscription(ctx, check.SubjectType, check.SubjectID, changedBySystem)
+	_, err = w.svc.resumeSubscription(ctx, check.SubjectType, check.SubjectID, changedBySystem, nil)
 	var appErr *apperr.Error
 	if errors.As(err, &appErr) && appErr.Kind != apperr.KindInternal {
 		slog.WarnContext(ctx, "billing.HandleCoveredResume: not resumed", "subscription_id", check.SubscriptionID, "error", err)

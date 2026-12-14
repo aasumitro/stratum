@@ -562,17 +562,99 @@ func (s *service) activateTrialNow(
 	return inv, nil
 }
 
+// planOnSale is planCatalog with a plan not on sale reported as ErrUnknownPlan.
+func (s *service) planOnSale(ctx context.Context, id string) (*contracts.PlanInfo, error) {
+	p, err := s.planCatalog(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, fmt.Errorf("billing.planOnSale: %w", ErrUnknownPlan)
+	}
+	return p, err
+}
+
+// moveEndedToChosenPlan puts ended subscription sub, whose Resume would price a
+// plan retired from sale, on target before it is invoiced, under the row lock
+// resumeWithInvoice holds. The move is written as an applied upgrade with its
+// cycles, so a late payment of an invoice priced for the old plan no longer
+// brings it back (purchaseGrewSince).
+func (s *service) moveEndedToChosenPlan(
+	ctx context.Context, sub *subscriptionRecord, target *planChoice, changedBy string,
+) (*subscriptionRecord, error) {
+	q := s.querier(ctx)
+	leaving := sub.Plan
+	if sub.ScheduledPlan != nil {
+		leaving = *sub.ScheduledPlan
+	}
+	_, onSaleErr := s.planCatalog(ctx, leaving)
+	if onSaleErr == nil {
+		return nil, ErrPlanChangeNotAllowed
+	}
+	if !errors.Is(onSaleErr, pgx.ErrNoRows) {
+		return nil, onSaleErr
+	}
+	from, err := s.subscribedPlanCatalog(ctx, leaving)
+	if err != nil {
+		return nil, err
+	}
+	chosen, err := s.planOnSale(ctx, target.Plan)
+	if err != nil {
+		return nil, err
+	}
+	if !chosen.SelfServe(sub.Currency, target.Cycle) {
+		return nil, ErrPlanNotSelfServe
+	}
+	if chosen.SortOrder < from.SortOrder {
+		return nil, apperr.Validation("PLAN_CHANGE_IS_DOWNGRADE", "a lower plan goes through the downgrade flow")
+	}
+	// The Resume invoice it voids may have a payment on its way.
+	processing, err := s.repo.hasProcessingPayment(ctx, q, sub.ID)
+	if err != nil {
+		return nil, err
+	}
+	if processing {
+		return nil, ErrPaymentProcessing
+	}
+	if err := s.voidSuperseded(ctx, sub, invoiceKindSubscription); err != nil {
+		return nil, err
+	}
+	if _, err := s.repo.updateSubscriptionPlan(ctx, q, sub.ID, target.Plan, target.Cycle); err != nil {
+		return nil, err
+	}
+	if err := s.repo.clearScheduledPlanDowngrade(ctx, q, sub.ID); err != nil {
+		return nil, err
+	}
+	if _, err := s.repo.syncScheduledEffectiveAt(ctx, q, sub.ID); err != nil {
+		return nil, err
+	}
+	phase := historyPhaseApplied
+	now := time.Now()
+	if _, err := s.repo.insertHistoryWithCycle(ctx, q, sub.ID, actionUpgrade,
+		&sub.Plan, &target.Plan, 0, sub.Currency, changedBy, nil, &phase, &now, &sub.Cycle, &target.Cycle); err != nil {
+		return nil, err
+	}
+	return s.repo.findSubscriptionByID(ctx, q, sub.ID)
+}
+
+// planChoice is the plan and cycle an owner resumes an ended subscription on.
+type planChoice struct {
+	Plan, Cycle string
+}
+
 func (s *service) resumeSubscription(
-	ctx context.Context, subjectType, subjectID, resumedBy string,
+	ctx context.Context, subjectType, subjectID, resumedBy string, target *planChoice,
 ) (sub *subscriptionRecord, err error) {
 	defer func() {
 		if err == nil {
 			return
 		}
 		sub = nil
+		if _, ok := errors.AsType[*apperr.Error](err); ok {
+			return
+		}
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
 			err = apperr.NotFound("SUBSCRIPTION_NOT_FOUND", "subscription not found", err)
+		case errors.Is(err, ErrPlanChangeNotAllowed):
+			err = apperr.Validation("PLAN_CHANGE_NOT_ALLOWED", "a plan is chosen at Resume only off a plan retired from sale")
 		case errors.Is(err, ErrSubscriptionNotResumable):
 			err = apperr.Validation("SUBSCRIPTION_NOT_RESUMABLE", "subscription cannot be resumed in its current state")
 		case errors.Is(err, ErrUnknownPlan):
@@ -599,7 +681,7 @@ func (s *service) resumeSubscription(
 	if sub.Status != statusCancelled && sub.Status != statusExpired {
 		return nil, ErrSubscriptionNotResumable
 	}
-	return s.resumeWithInvoice(ctx, sub, resumedBy)
+	return s.resumeWithInvoice(ctx, sub, resumedBy, target)
 }
 
 // resumeWithInvoice invoices a cancelled or expired subscription's next
@@ -614,7 +696,17 @@ func (s *service) resumeSubscription(
 // or concurrent request can't leave the owner two invoices for one period.
 // A coupon covering the whole charge leaves nothing to pay, so it reactivates at
 // once; a plan with no price and no coupon is arranged with sales, so it does not.
-func (s *service) resumeWithInvoice(ctx context.Context, sub *subscriptionRecord, resumedBy string) (*subscriptionRecord, error) {
+//
+// An ended subscription does not come back on a plan retired from sale: target,
+// a plan on sale, moves it there first (voiding a Resume invoice still pending
+// for the old plan), and without one a retired plan is refused. A target is
+// taken only off a retired plan, and never a lower plan: /downgrade is what
+// resolves the members over a lower plan's limit. A target naming the plan and
+// cycle the subscription already has changes nothing, so a repeated request
+// reuses its invoice. A Resume invoice already issued is still honored when paid.
+func (s *service) resumeWithInvoice(
+	ctx context.Context, sub *subscriptionRecord, resumedBy string, target *planChoice,
+) (*subscriptionRecord, error) {
 	taxRate := 0
 	if s.taxReader != nil {
 		taxRate, _ = s.taxReader.GetCountryTaxRate(ctx, countryFromCurrency(sub.Currency))
@@ -647,12 +739,27 @@ func (s *service) resumeWithInvoice(ctx context.Context, sub *subscriptionRecord
 		if late {
 			return ErrPaymentProcessing
 		}
+		if target != nil && target.Plan == current.Plan && target.Cycle == current.Cycle && current.ScheduledPlan == nil {
+			target = nil
+		}
+		if target != nil {
+			if current, err = s.moveEndedToChosenPlan(ctx, current, target, resumedBy); err != nil {
+				return err
+			}
+		}
 		kinds, err := s.repo.pendingInvoiceKinds(ctx, s.querier(ctx), sub.ID)
 		if err != nil {
 			return err
 		}
 		if kinds[invoiceKindSubscription] {
 			return nil
+		}
+		resumePlan := current.Plan
+		if current.ScheduledPlan != nil {
+			resumePlan = *current.ScheduledPlan
+		}
+		if _, err := s.planOnSale(ctx, resumePlan); err != nil {
+			return err
 		}
 		planInfo, cycle, quantities, err := s.futurePricing(ctx, tx, current)
 		if errors.Is(err, pgx.ErrNoRows) {
