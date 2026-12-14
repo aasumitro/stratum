@@ -6,6 +6,8 @@ versioning follows [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-14
+
 ### Changed
 
 - API: an ended (expired or cancelled) subscription on a plan retired from sale no longer resumes on that plan.
@@ -20,6 +22,11 @@ versioning follows [SemVer](https://semver.org/).
 - Web: Resume on a subscription whose plan is retired opens a dialog listing the plans on sale in the subscription's
   currency, with a monthly or yearly choice. A plan at least as high resumes on it; a lower plan continues to the
   downgrade wizard, after which Resume works as usual.
+- Web: the subscription status in the billing overview uses the shared status badge: the same size and colors as the
+  other status badges, dark-mode colors, and a translated label ("grace period").
+- Studio: Operator Log shows "12s ago" instead of "just now" under a minute, and Monitoring "3d ago" instead of
+  "72h ago" past a day. The Organizations page colors the billing column by status, and Support shows a muted dash
+  for no subscription.
 
 ### Fixed
 
@@ -48,6 +55,8 @@ versioning follows [SemVer](https://semver.org/).
   It opened the upgrade, which the API refused.
 - Studio: Change plan can move an organization off a retired plan. It refused, since billing could not price a change
   from it.
+- Web: the audit log CSV export for "Last 7/30/90 days" starts at local midnight, the same instant as the table. It
+  started at the current time of day and missed rows the table showed.
 
 ## [0.7.1] - 2026-12-12
 
