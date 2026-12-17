@@ -66,9 +66,10 @@ func NewAPIModules(
 		return nil, fmt.Errorf("setting up geoip: %w", err)
 	}
 
-	organizationMod := organization.New(infra.Pool, cfg.WebhookSecretEncryptionKey, cfg.WebhookSecretEncryptionKeyPrevious, cfg.WebhookSecretEncryptionKeyVersion)
-	accountMod := account.New(infra.Pool, cfg.Auth.AdminURL,
-		cfg.Auth.ServiceRoleKey, accountNS, storageClient, cfg.Auth.WebhookSecret, cfg.Auth.AccessTokenMaxTTL)
+	organizationMod := organization.New(infra.Pool, cfg.WebhookSecretEncryptionKey,
+		cfg.WebhookSecretEncryptionKeyPrevious, cfg.WebhookSecretEncryptionKeyVersion)
+	accountMod := account.New(infra.Pool, cfg.Auth.AdminURL, cfg.Auth.ServiceRoleKey,
+		accountNS, storageClient, cfg.Auth.WebhookSecret, cfg.Auth.AccessTokenMaxTTL)
 	if cfg.Storage.URL != "" && !accountMod.HasStorage() {
 		slog.Warn("account module: storage configured but client not wired; GDPR avatar deletion will no-op")
 	}

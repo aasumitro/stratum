@@ -7426,7 +7426,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "extension_months": {
-                    "description": "ExtensionMonths is set only for kind=\"extension\" invoices — the exact\nmonths purchased, read back by applyExtensionPayment instead of\nre-derived by summing line items (service_webhook.go).",
+                    "description": "ExtensionMonths is set only for kind=\"extension\" invoices — the exact\nmonths purchased, read back by applyExtensionPayment instead of\nre-derived by summing line items.",
                     "type": "integer"
                 },
                 "id": {
@@ -8187,7 +8187,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "max_extendable_months": {
-                    "description": "MaxExtendableMonths lets the frontend gate the Extend flow's counter,\n\"Switch to Annual\" option, and entry point without re-deriving the\n24-month runway cap from raw dates itself (see maxExtendableMonths\nin service_subscription_billing.go for why that's rejected). 0 for a\nsubscription with no current period (e.g. still trialing) — nothing\nto extend.",
+                    "description": "MaxExtendableMonths lets the frontend gate the Extend flow's counter,\n\"Switch to Annual\" option, and entry point without re-deriving the\n24-month runway cap from raw dates itself (see maxExtendableMonths\nfor why that's rejected). 0 for a subscription with no current\nperiod (e.g. still trialing) — nothing to extend.",
                     "type": "integer"
                 },
                 "period_end": {

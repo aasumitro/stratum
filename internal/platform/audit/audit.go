@@ -821,7 +821,10 @@ func ExportByActor(
 		if orgID != nil {
 			orgCol = *orgID
 		}
-		if err := cw.Write([]string{id, orgCol, csvSafe(action), csvSafe(resource), strconv.Itoa(code), ip, csvSafe(ua), ts.Format(time.RFC3339)}); err != nil {
+		if err := cw.Write([]string{
+			id, orgCol, csvSafe(action), csvSafe(resource),
+			strconv.Itoa(code), ip, csvSafe(ua), ts.Format(time.RFC3339),
+		}); err != nil {
 			return fmt.Errorf("audit.ExportByActor: write row: %w", err)
 		}
 	}
