@@ -49,7 +49,8 @@ func NewWorkerModules(infra *Infra, storageClient *storage.Client) *WorkerModule
 	cfg := infra.Cfg
 
 	refMod := reference.New(infra.Pool)
-	organizationMod := organization.New(infra.Pool, cfg.WebhookSecretEncryptionKey, cfg.WebhookSecretEncryptionKeyPrevious, cfg.WebhookSecretEncryptionKeyVersion)
+	organizationMod := organization.New(infra.Pool, cfg.WebhookSecretEncryptionKey,
+		cfg.WebhookSecretEncryptionKeyPrevious, cfg.WebhookSecretEncryptionKeyVersion)
 	accountMod := account.New(infra.Pool, cfg.Auth.AdminURL,
 		cfg.Auth.ServiceRoleKey, nil, storageClient, "", cfg.Auth.AccessTokenMaxTTL)
 	if cfg.Storage.URL != "" && !accountMod.HasStorage() {
