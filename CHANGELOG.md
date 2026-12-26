@@ -6,6 +6,27 @@ versioning follows [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.7.3] - 2026-12-26
+
+Dependency updates for the API, the web app and Studio, including the updates Dependabot proposed. No API, database or
+configuration change.
+
+### Security
+
+- API: `gopdf` 0.40.0, which draws the invoice PDFs. Since 0.39.1 it no longer crashes on a TTF font with broken `cmap`
+  data (GHSA-62hq-r82w-vx96).
+
+### Changed
+
+- API: `geoip2-golang` 2.6.0, and `otelgin` and `otelhttp` 0.73.0.
+- Web: `@base-ui/react` 1.9, `@tanstack/react-router` 1.171, `@tanstack/react-query` 5.108.7, `@tanstack/react-store`
+  0.11.4, `i18next` 27.2.13, `tailwind-merge` 3.7.3, `sonner` 2.0.8, `tw-animate-css` 1.5, `@tabler/icons-react` 3.59,
+  `vite` 8.4.3, `typescript-eslint` 8.76 and `@types/node` 26.
+- Studio: `go-keyring` 0.2.9. Its frontend moves to React and React DOM 19.3.1, `@tanstack/react-router` 1.171,
+  `@tanstack/react-query` 5.108.7, `@tabler/icons-react` 3.60, `sonner` 2.0.8, `tw-animate-css` 1.5, `vite` 8.4.4 and
+  `eslint-plugin-react-refresh` 0.5.8.
+- Docs: two field descriptions in the OpenAPI specs no longer name source files.
+
 ## [0.7.2] - 2026-12-14
 
 ### Changed
