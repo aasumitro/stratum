@@ -5,7 +5,7 @@ go 1.27
 require (
 	github.com/adrg/xdg v0.5.3
 	github.com/google/uuid v1.6.0
-	github.com/jackc/pgx/v5 v5.13.0
+	github.com/jackc/pgx/v5 v5.14.1
 	github.com/rabbitmq/amqp091-go v1.17.0
 	github.com/wailsapp/wails/v3 v3.1.0
 	github.com/zalando/go-keyring v0.2.9
