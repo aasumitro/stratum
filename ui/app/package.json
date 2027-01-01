@@ -14,7 +14,7 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
-    "@base-ui/react": "^1.9.0",
+    "@base-ui/react": "^1.10.0",
     "@fontsource-variable/figtree": "^5.3.1",
     "@supabase/supabase-js": "^2.120.0",
     "@tabler/icons-react": "^3.59.0",
