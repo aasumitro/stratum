@@ -12,7 +12,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@base-ui/react": "^1.9.0",
+    "@base-ui/react": "^1.10.0",
     "@fontsource-variable/figtree": "^5.3.1",
     "@tabler/icons-react": "^3.60.0",
     "@tailwindcss/vite": "^4.3.5",
